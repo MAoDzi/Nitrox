@@ -121,6 +121,15 @@ namespace NitroxClient.GameLogic
                 EntityPositionBroadcaster.StopWatchingEntity(simulatedEntity.Id);
             }
 
+            // Another player moves this creature: follow them right away. Without this, our copy runs its own AI until their first
+            // position update, which never comes while their copy is idle. Holding it where it is matches the server's position.
+            if (!isLocalPlayerNewOwner && simulatedEntity.ChangesPosition && NitroxEntity.TryGetObjectFrom(simulatedEntity.Id, out GameObject remoteObject) &&
+                (remoteObject.GetComponent<SwimBehaviour>() || remoteObject.GetComponent<WalkBehaviour>()))
+            {
+                Transform remoteTransform = remoteObject.transform;
+                RemotelyControlled.Ensure(remoteObject).UpdateOrientation(remoteTransform.position, remoteTransform.rotation);
+            }
+
             // Avoid keeping artifacts of the entity's previous ChangesPosition state
             if (!simulatedEntity.ChangesPosition && NitroxEntity.TryGetComponentFrom(simulatedEntity.Id, out RemotelyControlled remotelyControlled))
             {

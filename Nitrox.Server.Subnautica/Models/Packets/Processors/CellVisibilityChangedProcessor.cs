@@ -49,6 +49,7 @@ sealed class CellVisibilityChangedProcessor(EntitySimulation entitySimulation, W
         }
 
         // We send this data whether it's empty because the client needs to know about it (see Terrain)
-        await context.ReplyAsync(new SpawnEntities(totalEntities, packet.Added, true));
+        List<SimulatedEntity> otherPlayersSimulations = entitySimulation.GetOtherPlayersSimulations(context.Sender, totalEntities);
+        await context.ReplyAsync(new SpawnEntities(totalEntities, otherPlayersSimulations, packet.Added, true));
     }
 }

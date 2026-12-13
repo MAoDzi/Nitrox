@@ -112,6 +112,24 @@ internal sealed class EntitySimulation : ISessionCleaner
         }
     }
 
+    /// <summary>
+    ///     Locks other players already hold on these entities. Sent along with the entities a player spawns, so its copies follow
+    ///     their owner from the start instead of running their own AI until the owner's first position update.
+    /// </summary>
+    public List<SimulatedEntity> GetOtherPlayersSimulations(Player player, IEnumerable<Entity> entities)
+    {
+        List<SimulatedEntity> simulations = [];
+        foreach (Entity entity in entities)
+        {
+            if (simulationOwnershipData.TryGetLock(entity.Id, out SimulationOwnershipData.PlayerLock playerLock) && playerLock.Player != player)
+            {
+                bool doesEntityMove = entity is WorldEntity worldEntity && ShouldSimulateEntityMovement(worldEntity);
+                simulations.Add(new SimulatedEntity(entity.Id, playerLock.Player.SessionId, doesEntityMove, playerLock.LockType));
+            }
+        }
+        return simulations;
+    }
+
     public void BroadcastSimulationChanges(List<SimulatedEntity> ownershipChanges)
     {
         if (ownershipChanges.Count > 0)

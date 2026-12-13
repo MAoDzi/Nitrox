@@ -41,3 +41,13 @@ Prérequis : serveur démarré (lanceur → Servers → Start), Nitrox installé
 Le serveur accepte aussi des commandes par un tuyau : lancé avec l'entrée redirigée, il exécute une commande par ligne
 (`printf 'snapshot\n' > tuyau`), ce qui permet d'automatiser un test complet.
 
+## Corrections apportées grâce à ces outils
+1. Le serveur retirait un verrou de simulation sans prévenir le joueur quand celui-ci quittait une zone et que personne ne
+   reprenait la créature : le joueur gardait des verrous fantômes (87 dans le premier test). Le serveur envoie maintenant
+   `DropSimulationOwnership`, comme il le fait déjà dans le cas voisin.
+2. Une créature qui sortait directement de la zone chargée de son contrôleur était mise en pause chez lui sans que le serveur
+   le sache : elle restait « contrôlée » par un joueur qui ne la faisait plus bouger. Le contrôleur envoie maintenant sa
+   position réelle puis signale qu'il ne la voit plus, et le serveur la confie à un autre joueur ou la libère.
+3. Un joueur qui recevait des créatures déjà contrôlées par un autre ne le savait pas : sa copie nageait avec sa propre IA
+   jusqu'à la première mise à jour reçue. Le serveur joint maintenant le contrôleur aux créatures envoyées, et la copie suit
+   ce contrôleur dès son apparition.
