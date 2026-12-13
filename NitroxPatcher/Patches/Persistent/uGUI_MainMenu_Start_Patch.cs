@@ -21,7 +21,7 @@ public sealed partial class uGUI_MainMenu_Start_Patch : NitroxPatch, IPersistent
 {
     private static readonly MethodInfo TARGET_METHOD = AccessTools.EnumeratorMoveNext(Reflect.Method((uGUI_MainMenu t) => t.Start()));
 
-#if DEBUG
+#if DEBUG || true // coop-build: instant launch in release builds too, only active with --instantlaunch
     private static bool applied;
     private static string playerName;
 #endif
@@ -33,7 +33,7 @@ public sealed partial class uGUI_MainMenu_Start_Patch : NitroxPatch, IPersistent
             SpawnThankDialog();
         }
 
-#if DEBUG
+#if DEBUG || true // coop-build: instant launch in release builds too, only active with --instantlaunch
         if (applied)
         {
             return;
@@ -73,7 +73,7 @@ public sealed partial class uGUI_MainMenu_Start_Patch : NitroxPatch, IPersistent
         }, [Language.main.Get("Nitrox_OK")]);
     }
 
-#if DEBUG
+#if DEBUG || true // coop-build: instant launch in release builds too, only active with --instantlaunch
     private static void SessionConnectionStateChangedHandler(IMultiplayerSessionConnectionState state)
     {
         switch (state.CurrentStage)
