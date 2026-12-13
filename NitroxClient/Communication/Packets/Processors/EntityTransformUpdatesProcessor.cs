@@ -30,7 +30,8 @@ internal sealed class EntityTransformUpdatesProcessor(SimulationOwnership simula
 
             if (update is SplineTransformUpdate splineUpdate)
             {
-                remotelyControlled.UpdateKnownSplineUser(position, rotation, splineUpdate.DestinationPosition.ToUnity(), splineUpdate.DestinationDirection.ToUnity(), splineUpdate.Velocity);
+                remotelyControlled.UpdateKnownSplineUser(position, rotation, splineUpdate.DestinationPosition.ToUnity(), splineUpdate.DestinationDirection.ToUnity(), splineUpdate.Velocity,
+                                                         splineUpdate.OwnerTime, splineUpdate.SentinelTime, splineUpdate.BodyVelocity.ToUnity());
             }
             else
             {

@@ -101,11 +101,27 @@ public class EntityPositionBroadcaster : MonoBehaviour
         watchingEntityIds.Remove(id);
     }
 
-    public static void RegisterSplineMovementChange(NitroxId id, GameObject gameObject, Vector3 targetPos, Vector3 targetDir, float velocity)
+    private static TimeManager timeManager;
+
+    /// <summary>
+    ///     Records the path the creature just started: its start point (p0, where it stood when the path was computed), its orientation,
+    ///     its destination, its speed, the progress of the point it chases and the shared time, so receivers can replay the same path in step.
+    /// </summary>
+    public static void RegisterSplineMovementChange(NitroxId id, SplineFollowing splineFollowing)
     {
         if (watchingEntityIds.Contains(id))
         {
-            splineUpdatesById[id] = new(id, gameObject.transform.position.ToDto(), gameObject.transform.rotation.ToDto(), targetPos.ToDto(), targetDir.ToDto(), velocity);
+            timeManager ??= NitroxServiceLocator.LocateService<TimeManager>();
+            float sentinelTime = splineFollowing.sentinelTime;
+            if (splineFollowing.respectLOD)
+            {
+                // The game's next step covers all the time since its previous one: after a pause, the carrot leaps ahead.
+                // Receivers only know about the time after this instant, so the time before it is counted here.
+                sentinelTime = RemotelyControlled.StepSentinel(splineFollowing, sentinelTime, Mathf.Max(0f, Time.time - splineFollowing.lastUpdateTime));
+            }
+            splineUpdatesById[id] = new(id, splineFollowing.p0.ToDto(), splineFollowing.transform.rotation.ToDto(), splineFollowing.targetPosition.ToDto(),
+                                        splineFollowing.targetDirection.ToDto(), splineFollowing.medianSpeed, timeManager.RealTimeElapsed, sentinelTime,
+                                        splineFollowing.useRigidbody.velocity.ToDto());
         }
     }
 

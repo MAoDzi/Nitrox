@@ -1,5 +1,7 @@
 using System;
 using System.Buffers;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using System.Threading;
 using LiteNetLib;
@@ -64,6 +66,10 @@ public class LiteNetLibClient : IClient
     {
         Log.Info("Initializing LiteNetLibClient...");
         PacketTrace.Init("client");
+        if (fakeLatencyTicks > 0)
+        {
+            Log.Warn($"Fake latency: received packets are delayed by {fakeLatencyTicks * 1000 / Stopwatch.Frequency} ms (NITROX_FAKE_LATENCY_MS)");
+        }
         if (PacketTrace.FilePath != null)
         {
             Log.Info($"Packet trace: {PacketTrace.FilePath}");
@@ -102,7 +108,23 @@ public class LiteNetLibClient : IClient
     /// <summary>
     ///     This should be called <b>once</b> each game tick
     /// </summary>
-    public void PollEvents() => client.PollEvents();
+    public void PollEvents()
+    {
+        client.PollEvents();
+        while (delayedPackets.TryPeek(out (long DueTimestamp, Packet Packet) delayed) && delayed.DueTimestamp <= Stopwatch.GetTimestamp())
+        {
+            delayedPackets.TryDequeue(out _);
+            packetReceiver.Add(delayed.Packet);
+        }
+    }
+
+    /// <summary>
+    ///     Test aid: NITROX_FAKE_LATENCY_MS delays every received packet by that many milliseconds, to try sync code as if over the Internet
+    ///     with two games on one machine.
+    /// </summary>
+    private static readonly long fakeLatencyTicks = (int.TryParse(Environment.GetEnvironmentVariable("NITROX_FAKE_LATENCY_MS"), out int ms) ? Math.Max(ms, 0) : 0) * Stopwatch.Frequency / 1000;
+
+    private readonly ConcurrentQueue<(long DueTimestamp, Packet Packet)> delayedPackets = new();
 
     private void ReceivedNetworkData(NetPeer peer, NetDataReader reader, byte channel, DeliveryMethod deliveryMethod)
     {
@@ -116,7 +138,14 @@ public class LiteNetLibClient : IClient
             {
                 PacketTrace.Record("RECV", "server", packet, packetDataLength);
             }
-            packetReceiver.Add(packet);
+            if (fakeLatencyTicks > 0)
+            {
+                delayedPackets.Enqueue((Stopwatch.GetTimestamp() + fakeLatencyTicks, packet));
+            }
+            else
+            {
+                packetReceiver.Add(packet);
+            }
             networkDebugger?.PacketReceived(packet, packetDataLength);
         }
         finally

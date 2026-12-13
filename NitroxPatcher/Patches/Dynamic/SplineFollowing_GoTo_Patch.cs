@@ -13,13 +13,16 @@ public sealed partial class SplineFollowing_GoTo_Patch : NitroxPatch, IDynamicPa
 {
     public static readonly MethodInfo TARGET_METHOD = Reflect.Method((SplineFollowing t) => t.GoTo(default(Vector3), default(Vector3), default(float)));
 
-    public static void Prefix(SplineFollowing __instance, Vector3 targetPos, Vector3 targetDir, float velocity)
+    /// <remarks>
+    ///     Postfix: GoTo has computed the path (start point, control points, carrot progress), so receivers can rebuild the very same one.
+    /// </remarks>
+    public static void Postfix(SplineFollowing __instance)
     {
         NitroxEntity nitroxEntity = __instance.GetComponent<NitroxEntity>();
 
         if (nitroxEntity)
         {
-            EntityPositionBroadcaster.RegisterSplineMovementChange(nitroxEntity.Id, __instance.gameObject, targetPos, targetDir, velocity);
+            EntityPositionBroadcaster.RegisterSplineMovementChange(nitroxEntity.Id, __instance);
         }
     }
 }

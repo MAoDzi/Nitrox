@@ -41,6 +41,17 @@ Prérequis : serveur démarré (lanceur → Servers → Start), Nitrox installé
 Le serveur accepte aussi des commandes par un tuyau : lancé avec l'entrée redirigée, il exécute une commande par ligne
 (`printf 'snapshot\n' > tuyau`), ce qui permet d'automatiser un test complet.
 
+Variables d'environnement à passer au jeu (par exemple devant `diag/second-client.sh`) :
+- `NITROX_FAKE_LATENCY_MS=120` retarde de 120 ms chaque paquet reçu, pour essayer la synchro comme sur Internet avec
+  deux jeux sur la même machine ;
+- `NITROX_FISH_CATCHUP=0` remet l'ancien suivi des poissons, pour comparer avec le rattrapage.
+- `NITROX_FISH_VELOCITY=0` laisse la copie démarrer chaque trajectoire à sa propre vitesse au lieu de celle du poisson
+  d'origine.
+
+Toutes les 10 s, le journal du joueur (`game[<nom>]-<date>.log`) contient une ligne `[FishSync]` : nombre de mises à jour
+de trajectoire reçues, écart entre sa copie et le poisson du contrôleur au même instant (moyenne, médiane, 90e centile,
+maximum) et âge des mises à jour à leur arrivée.
+
 ## Corrections apportées grâce à ces outils
 1. Le serveur retirait un verrou de simulation sans prévenir le joueur quand celui-ci quittait une zone et que personne ne
    reprenait la créature : le joueur gardait des verrous fantômes (87 dans le premier test). Le serveur envoie maintenant
