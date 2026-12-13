@@ -2,8 +2,12 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
+using NitroxClient.Communication.Abstract;
+using NitroxClient.GameLogic;
 using NitroxClient.MonoBehaviours;
 using Nitrox.Model.DataStructures;
+using Nitrox.Model.Subnautica.DataStructures;
+using Nitrox.Model.Subnautica.Packets;
 using UnityEngine;
 
 namespace NitroxPatcher.Patches.Dynamic;
@@ -60,6 +64,17 @@ public sealed partial class LargeWorldEntity_UpdateCell_Patch : NitroxPatch, IDy
         else if (largeWorldEntity.TryGetComponent(out OutOfCellEntity outOfCellEntity))
         {
             Object.Destroy(outOfCellEntity);
+        }
+        // The entity went straight from a loaded cell into an unloaded one, so it stopped moving here, but we still hold its simulation lock:
+        // the server would keep it ours while other players may still see it. Give the server its real position, then say we no longer see it,
+        // so the server hands it to a player who does or drops the lock (same path as an out-of-cell entity being unloaded).
+        else if (largeWorldEntity.TryGetNitroxId(out NitroxId unloadedId) &&
+                 Resolve<SimulationOwnership>().TryGetLockType(unloadedId, out SimulationLockType lockType) && lockType == SimulationLockType.TRANSIENT)
+        {
+            Transform transform = largeWorldEntity.transform;
+            IPacketSender packetSender = Resolve<IPacketSender>();
+            packetSender.Send(new EntityTransformUpdates([new EntityTransformUpdates.RawTransformUpdate(unloadedId, transform.position.ToDto(), transform.rotation.ToDto())]));
+            packetSender.Send(new PlayerUnseeOutOfCellEntity(unloadedId));
         }
     }
 }

@@ -18,8 +18,13 @@ internal sealed class PlayerUnseeOutOfCellEntityProcessor(SimulationOwnershipDat
     public async Task Process(AuthProcessorContext context, PlayerUnseeOutOfCellEntity packet)
     {
         // Most of this packet's utility is in the below Remove
-        if (!context.Sender.OutOfCellVisibleEntities.Remove(packet.EntityId) ||
-            !entityRegistry.TryGetEntityById(packet.EntityId, out Entity entity))
+        bool wasSeenOutOfCell = context.Sender.OutOfCellVisibleEntities.Remove(packet.EntityId);
+        if (!entityRegistry.TryGetEntityById(packet.EntityId, out Entity entity))
+        {
+            return;
+        }
+        // Also sent for an entity the sender simulates that went straight into an unloaded cell on its side (it never was seen out of cell)
+        if (!wasSeenOutOfCell && simulationOwnershipData.GetPlayerForLock(packet.EntityId) != context.Sender)
         {
             return;
         }
