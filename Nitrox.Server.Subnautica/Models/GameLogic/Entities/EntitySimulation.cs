@@ -7,6 +7,7 @@ using Nitrox.Model.Subnautica.DataStructures.GameLogic;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities;
 using Nitrox.Server.Subnautica.Models.AppEvents;
 using Nitrox.Server.Subnautica.Models.Packets.Core;
+using Nitrox.Server.Subnautica.Models.Resources.Parsers;
 
 namespace Nitrox.Server.Subnautica.Models.GameLogic.Entities;
 
@@ -18,11 +19,13 @@ internal sealed class EntitySimulation : ISessionCleaner
 
     private readonly IPacketSender packetSender;
     private readonly PlayerManager playerManager;
+    private readonly PrefabPlaceholderGroupsResource prefabs;
     private readonly SimulationOwnershipData simulationOwnershipData;
     private readonly WorldEntityManager worldEntityManager;
 
-    public EntitySimulation(IPacketSender packetSender, EntityRegistry entityRegistry, WorldEntityManager worldEntityManager, SimulationOwnershipData simulationOwnershipData, PlayerManager playerManager, ILogger<EntitySimulation> logger)
+    public EntitySimulation(IPacketSender packetSender, EntityRegistry entityRegistry, WorldEntityManager worldEntityManager, SimulationOwnershipData simulationOwnershipData, PlayerManager playerManager, PrefabPlaceholderGroupsResource prefabs, ILogger<EntitySimulation> logger)
     {
+        this.prefabs = prefabs;
         this.packetSender = packetSender;
         this.entityRegistry = entityRegistry;
         this.worldEntityManager = worldEntityManager;
@@ -194,9 +197,13 @@ internal sealed class EntitySimulation : ISessionCleaner
         return SimulationWhitelist.UtilityWhitelist.Contains(entity.TechType) || ShouldSimulateEntityMovement(entity);
     }
 
+    /// <summary>
+    ///     Players drop and build what they did not get from the server, so it may move. Of what the server spawns, creatures move: the game
+    ///     files tell which prefabs swim or walk, and the whitelist adds what floats or falls without swimming.
+    /// </summary>
     public bool ShouldSimulateEntityMovement(WorldEntity entity)
     {
-        return !entity.SpawnedByServer || SimulationWhitelist.MovementWhitelist.Contains(entity.TechType);
+        return !entity.SpawnedByServer || SimulationWhitelist.MovementWhitelist.Contains(entity.TechType) || prefabs.IsMovingPrefab(entity.ClassId);
     }
 
     public bool ShouldSimulateEntityMovement(NitroxId entityId)

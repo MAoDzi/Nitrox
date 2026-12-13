@@ -62,3 +62,6 @@ maximum) et âge des mises à jour à leur arrivée.
 3. Un joueur qui recevait des créatures déjà contrôlées par un autre ne le savait pas : sa copie nageait avec sa propre IA
    jusqu'à la première mise à jour reçue. Le serveur joint maintenant le contrôleur aux créatures envoyées, et la copie suit
    ce contrôleur dès son apparition.
+4. Les bancs de poissons (HoopfishSchool, BoomerangFishSchool…) ne figuraient pas dans la liste écrite à la main des
+   créatures qui bougent : personne ne les contrôlait et chaque joueur les voyait ailleurs. Le serveur repère maintenant
+   tout seul les objets qui bougent : ceux qui portent `SwimBehaviour`, `WalkBehaviour` ou `Locomotion` (57 sur 3336).

@@ -9,6 +9,8 @@ internal static class SimulationWhitelist
     ///     We don't want to give out simulation to all entities that the server sent out because there is a lot of stationary items and junk (TechType.None).
     ///     It is easier to maintain a list of items we should simulate than try to blacklist items. This list should not be checked for non-server spawned items
     ///     as they were probably dropped by the player and are mostly guaranteed to move.
+    ///     Prefabs that swim or walk are also found in the game files (<see cref="Resources.Parsers.PrefabPlaceholderGroupsResource.IsMovingPrefab" />),
+    ///     so a creature missing here, such as a fish school, still gets simulated.
     /// </summary>
     public static readonly HashSet<NitroxTechType> MovementWhitelist =
     [

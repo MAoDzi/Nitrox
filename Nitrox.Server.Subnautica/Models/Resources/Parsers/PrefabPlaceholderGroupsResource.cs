@@ -26,9 +26,14 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
     ///         the cache is rebuilt
     ///     </para>
     /// </summary>
-    private const int CACHE_VERSION = 4;
+    private const int CACHE_VERSION = 5;
 
     private const string CACHE_FILENAME = "PrefabPlaceholdersGroupAssetsCache.json";
+
+    /// <summary>
+    ///     Scripts that make a prefab move on its own: creatures swim or walk through these. WalkBehaviour derives from SwimBehaviour.
+    /// </summary>
+    private static readonly string[] movementScriptNames = ["SwimBehaviour", "WalkBehaviour", "Locomotion"];
 
     private readonly SubnauticaAssetsManager assetsManager = assetsManager;
     private readonly XorRandom random = randomFactory.GetUnityLikeRandom();
@@ -39,6 +44,7 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
     private ConcurrentDictionary<string, PrefabPlaceholdersGroupAsset> groupsByClassId = [];
     private ConcurrentDictionary<string, PrefabPlaceholderAsset> placeholdersByClassId = [];
     private ConcurrentDictionary<string, string[]> randomPossibilitiesByClassId = [];
+    private ConcurrentDictionary<string, bool> movingClassIds = [];
 
     public ConcurrentDictionary<string, PrefabPlaceholdersGroupAsset> GroupsByClassId
     {
@@ -66,6 +72,23 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
             return randomPossibilitiesByClassId;
         }
     }
+
+    /// <summary>
+    ///     Class ids of the prefabs that carry a script from <see cref="movementScriptNames" />, read from the game files.
+    /// </summary>
+    public ConcurrentDictionary<string, bool> MovingClassIds
+    {
+        get
+        {
+            resourceLoadFinished.Task.GetAwaiter().GetResult();
+            return movingClassIds;
+        }
+    }
+
+    /// <summary>
+    ///     Whether the game moves this prefab on its own, so that someone must simulate it and send its position.
+    /// </summary>
+    public bool IsMovingPrefab(string? classId) => classId != null && MovingClassIds.ContainsKey(classId);
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
@@ -156,7 +179,8 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
             randomPossibilitiesByClassId = c.RandomPossibilitiesByClassId;
             groupsByClassId = c.GroupsByClassId;
             placeholdersByClassId = c.PlaceholdersByClassId;
-            logger.ZLogDebug($"Successfully loaded cache with {prefabPlaceholdersGroupPaths.Count:@PrefabPlaceholdersCount} prefab placeholder groups and {randomPossibilitiesByClassId.Count:@RandomPossibilitiesCount} random spawn behaviours.");
+            movingClassIds = c.MovingClassIds;
+            logger.ZLogDebug($"Successfully loaded cache with {prefabPlaceholdersGroupPaths.Count:@PrefabPlaceholdersCount} prefab placeholder groups, {randomPossibilitiesByClassId.Count:@RandomPossibilitiesCount} random spawn behaviours and {movingClassIds.Count:@MovingCount} moving prefabs.");
         }
         // Fallback solution
         else
@@ -182,14 +206,15 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
             (AddressableCatalogDictionary addressableCatalog, ClassIdByRuntimeKeyDictionary classIdByRuntimeKey) = LoadAddressableCatalog(options.Value.GetSubnauticaAaResourcePath(), prefabDatabase);
             prefabPlaceholdersGroupPaths = new Dictionary<string, PrefabPlaceholdersGroupAsset>(GetPrefabPlaceholderGroupAssetsByGroupClassId(assetsManager, GetAllPrefabPlaceholdersGroupsFast(assetsManager, addressableCatalog, classIdByRuntimeKey), addressableCatalog, classIdByRuntimeKey));
             
-            await Cache.SerializeAsync(serializer, new Cache(CACHE_VERSION, prefabPlaceholdersGroupPaths, randomPossibilitiesByClassId, groupsByClassId, placeholdersByClassId), cacheFilePath);
-            logger.ZLogDebug($"Successfully built cache with {prefabPlaceholdersGroupPaths.Count:@PrefabPlaceholdersCount} prefab placeholder groups and {randomPossibilitiesByClassId.Count:@RandomPossibilitiesCount} random spawn behaviours. Future server starts will take less time.");
+            await Cache.SerializeAsync(serializer, new Cache(CACHE_VERSION, prefabPlaceholdersGroupPaths, randomPossibilitiesByClassId, groupsByClassId, placeholdersByClassId, movingClassIds), cacheFilePath);
+            logger.ZLogDebug($"Successfully built cache with {prefabPlaceholdersGroupPaths.Count:@PrefabPlaceholdersCount} prefab placeholder groups, {randomPossibilitiesByClassId.Count:@RandomPossibilitiesCount} random spawn behaviours and {movingClassIds.Count:@MovingCount} moving prefabs. Future server starts will take less time.");
         }
         
         Validate.IsTrue(prefabPlaceholdersGroupPaths.Count > 0);
         Validate.IsTrue(randomPossibilitiesByClassId.Count > 0);
         Validate.IsTrue(groupsByClassId.Count > 0);
         Validate.IsTrue(placeholdersByClassId.Count > 0);
+        Validate.IsTrue(movingClassIds.Count > 0);
     }
 
     private (AddressableCatalogDictionary, ClassIdByRuntimeKeyDictionary) LoadAddressableCatalog(string aaRootPath, Dictionary<string, string> prefabDatabase)
@@ -239,6 +264,7 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
         // to be able to recognize them easily later on
         byte[] prefabPlaceholdersGroupHash = null;
         byte[] spawnRandomHash = null;
+        Dictionary<string, byte[]> movementScriptHashes = [];
         for (int aaIndex = 0; aaIndex < addressableCatalog.Count; aaIndex++)
         {
             KeyValuePair<string, string[]> keyValuePair = addressableCatalog.ElementAt(aaIndex);
@@ -249,7 +275,17 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
             foreach (AssetFileInfo monoScriptInfo in assetFileInstance.file.GetAssetsOfType(AssetClassID.MonoScript))
             {
                 AssetTypeValueField monoScript = am.GetBaseField(assetFileInstance, monoScriptInfo);
-                switch (monoScript["m_Name"].AsString.AsSpan())
+                string scriptName = monoScript["m_Name"].AsString;
+                if (Array.IndexOf(movementScriptNames, scriptName) >= 0 && !movementScriptHashes.ContainsKey(scriptName))
+                {
+                    byte[] hash = new byte[16];
+                    for (int i = 0; i < 16; i++)
+                    {
+                        hash[i] = monoScript["m_PropertiesHash"][i].AsByte;
+                    }
+                    movementScriptHashes[scriptName] = hash;
+                }
+                switch (scriptName.AsSpan())
                 {
                     case "SpawnRandom":
                         spawnRandomHash ??= new byte[16];
@@ -268,13 +304,15 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
                 }
             }
 
-            if (prefabPlaceholdersGroupHash is not null && spawnRandomHash is not null)
+            if (prefabPlaceholdersGroupHash is not null && spawnRandomHash is not null && movementScriptHashes.Count == movementScriptNames.Length)
             {
                 break;
             }
         }
         spawnRandomHash ??= [];
         prefabPlaceholdersGroupHash ??= [];
+        byte[][] movementHashes = [.. movementScriptHashes.Values];
+        logger.ZLogDebug($"Found the hashes of {movementHashes.Length:@Count}/{movementScriptNames.Length} movement scripts");
 
         // Now use the bundle paths and the hashes to find out which items from the catalog are important
         // We fill prefabPlaceholdersGroupPaths and RandomPossibilitiesByClassId when we find objects with a SpawnRandom
@@ -285,6 +323,15 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
 
             SubnauticaAssetsManager managerInst = am.Clone();
             AssetsFileInstance assetFileInstance = managerInst.LoadBundleWithDependencies(assetPaths);
+
+            foreach (TypeTreeType typeTreeType in assetFileInstance.file.Metadata.TypeTreeTypes)
+            {
+                if (typeTreeType.TypeId == (int)AssetClassID.MonoBehaviour && movementHashes.Any(hash => typeTreeType.TypeHash.data.SequenceEqual(hash)))
+                {
+                    movingClassIds.TryAdd(keyValuePair.Key, true);
+                    break;
+                }
+            }
 
             foreach (TypeTreeType typeTreeType in assetFileInstance.file.Metadata.TypeTreeTypes)
             {
@@ -488,7 +535,8 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
         Dictionary<string, PrefabPlaceholdersGroupAsset> PrefabPlaceholdersGroupPaths,
         ConcurrentDictionary<string, string[]> RandomPossibilitiesByClassId,
         ConcurrentDictionary<string, PrefabPlaceholdersGroupAsset> GroupsByClassId,
-        ConcurrentDictionary<string, PrefabPlaceholderAsset> PlaceholdersByClassId
+        ConcurrentDictionary<string, PrefabPlaceholderAsset> PlaceholdersByClassId,
+        ConcurrentDictionary<string, bool> MovingClassIds
     )
     {
         public bool IsValid(int expectedVersion) =>
@@ -496,7 +544,8 @@ internal sealed class PrefabPlaceholderGroupsResource(SubnauticaAssetsManager as
             PrefabPlaceholdersGroupPaths.Count > 0 &&
             RandomPossibilitiesByClassId.Count > 0 &&
             GroupsByClassId.Count > 0 &&
-            PlaceholdersByClassId.Count > 0;
+            PlaceholdersByClassId.Count > 0 &&
+            MovingClassIds is { Count: > 0 };
 
         public static async Task SerializeAsync(JsonSerializer serializer, Cache cache, string filePath)
         {
