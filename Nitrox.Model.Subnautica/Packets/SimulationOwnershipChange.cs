@@ -31,5 +31,10 @@ namespace Nitrox.Model.Subnautica.Packets
         {
             Entities = entities;
         }
+
+        public override string ToString()
+        {
+            return $"[SimulationOwnershipChange: {string.Join(" ", Entities)}]";
+        }
     }
 }

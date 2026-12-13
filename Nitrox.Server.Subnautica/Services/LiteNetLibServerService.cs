@@ -56,6 +56,11 @@ internal sealed class LiteNetLibServerService : IHostedService, IPacketSender, I
     {
         listener.PeerDisconnectedEvent += PeerDisconnected;
         listener.NetworkReceiveEvent += NetworkDataReceived;
+        PacketTrace.Init("server");
+        if (PacketTrace.FilePath != null)
+        {
+            logger.ZLogInformation($"Packet trace: {PacketTrace.FilePath}");
+        }
         listener.ConnectionRequestEvent += OnConnectionRequest;
 
         server.ChannelsCount = (byte)typeof(Packet.UdpChannelId).GetEnumValues().Length;
@@ -248,6 +253,7 @@ internal sealed class LiteNetLibServerService : IHostedService, IPacketSender, I
             {
                 return;
             }
+            PacketTrace.Record("RECV", $"p{peer.Id}/s{context.SessionId}", packet, packetDataLength);
 
             if (!taskQueueService.TryQueue(ProcessPacket(context, packet)))
             {
@@ -337,6 +343,7 @@ internal sealed class LiteNetLibServerService : IHostedService, IPacketSender, I
         int startPos = (int)stream.Position;
         packetSerializationService.SerializeInto(packet, stream);
         int bytesWritten = (int)(stream.Position - startPos);
+        PacketTrace.Record("SEND", $"p{peer.Id}", packet, bytesWritten);
         Span<byte> packetData = stream.GetBuffer().AsSpan().Slice(startPos, bytesWritten);
 
         lock (dataWriter)

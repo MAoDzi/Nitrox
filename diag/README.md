@@ -1,0 +1,43 @@
+# Diagnostic Nitrox (branche coop-build)
+
+Outils ajoutés pour comprendre les bugs de synchronisation. Rien de tout ça n'existe dans Nitrox officiel.
+
+## Journal des échanges
+Chaque jeu et chaque serveur écrivent tous les paquets envoyés et reçus dans le dossier des journaux Nitrox :
+`packets-client-…tsv` et `packets-server-…tsv`, une ligne par paquet (heure, sens, joueur, type, taille, contenu résumé).
+Les changements de contrôle des créatures (`SimulationOwnershipChange`) y sont détaillés créature par créature.
+Pour le désactiver : variable d'environnement `NITROX_PACKET_TRACE=0`.
+
+Dossier des journaux :
+- Mac : `~/Library/Application Support/Nitrox/logs`
+- Windows : `%APPDATA%\Nitrox\logs`
+
+## Photo de l'état du monde
+Dans le chat du jeu, l'hôte (admin) tape `/snapshot`, ou `snapshot` dans la console du serveur. Le serveur et chaque joueur connecté
+écrivent `snapshot-<id>-server.tsv` et `snapshot-<id>-client-<joueur>-<pid>.tsv`.
+
+Comparer : `python3 diag/compare_snapshots.py` (dernière photo), `--id <id>` pour une photo précise, ou `--dir <dossier>` pour
+des fichiers reçus d'un autre joueur (copier ses `snapshot-<id>-client-*.tsv` à côté de celui du serveur).
+
+Le rapport couvre :
+- les joueurs : position, visibilité du modèle, collisions ;
+- par joueur, les objets détruits mais encore enregistrés, inconnus du serveur ou mal placés, et les verrous de simulation
+  sur lesquels le joueur et le serveur ne sont pas d'accord ;
+- entre joueurs, les créatures à des positions différentes. Un retard de moins de 8 m sur une créature qui nage et suit son
+  contrôleur est normal et compté à part ;
+- qui fait bouger les créatures : contrôleur dont la copie est en pause, copies qui nagent seules alors qu'un autre joueur les
+  contrôle, créatures sans contrôleur.
+
+Pour chaque objet, la photo d'un joueur note : `active` (tourne vraiment), `self` (son propre interrupteur), `rc` (suit les
+mises à jour d'un autre joueur), `watched` (ce joueur envoie sa position), `lock` (ce joueur la simule), `swim`, `level`
+(niveau de zone), `parent`.
+
+## Deux joueurs sur le même Mac
+`diag/second-client.sh --instantlaunch <nom>` lance un Subnautica en fenêtre 1280x720 qui rejoint seul le serveur local
+(127.0.0.1:11000). Lancer le script deux fois avec deux noms, et `UNITY_LOG=<fichier>` pour séparer les journaux Unity.
+Prérequis : serveur démarré (lanceur → Servers → Start), Nitrox installé dans le jeu (Play multiplayer une fois) et
+`"IsMultipleGameInstancesAllowed": true` dans `nitrox.cfg`. Les réglages d'écran du jeu sont remis à la sortie.
+
+Le serveur accepte aussi des commandes par un tuyau : lancé avec l'entrée redirigée, il exécute une commande par ligne
+(`printf 'snapshot\n' > tuyau`), ce qui permet d'automatiser un test complet.
+

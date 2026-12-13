@@ -1,4 +1,5 @@
 using System.Text;
+using System.Threading.Channels;
 using Nitrox.Model.DataStructures;
 using Nitrox.Server.Subnautica.Models.Commands.Core;
 using Nitrox.Server.Subnautica.Models.Packets.Core;
@@ -23,6 +24,7 @@ internal sealed class ConsoleInputService(CommandService commandService, IPacket
         {
             if (Console.IsInputRedirected)
             {
+                await HandleRedirectedInputAsync(stoppingToken);
                 return;
             }
 
@@ -40,6 +42,49 @@ internal sealed class ConsoleInputService(CommandService commandService, IPacket
     }
 
     private void SubmitInput(string input) => commandService.ExecuteCommand(input, new HostToServerCommandContext(packetSender), out _);
+
+    /// <summary>
+    ///     Runs one command per line when input comes from a pipe or a file, so scripts and diagnostic tools can drive the server.
+    /// </summary>
+    /// <remarks>
+    ///     A blocking read cannot be cancelled, so it runs on its own background thread: server shutdown never waits for the next line.
+    /// </remarks>
+    private async Task HandleRedirectedInputAsync(CancellationToken cancellationToken)
+    {
+        Channel<string> lines = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        Thread reader = new(() =>
+        {
+            try
+            {
+                while (Console.In.ReadLine() is { } line)
+                {
+                    lines.Writer.TryWrite(line);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.ZLogWarning(ex, $"Stopped reading redirected console input");
+            }
+            finally
+            {
+                lines.Writer.TryComplete();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Redirected console input"
+        };
+        reader.Start();
+
+        await foreach (string line in lines.Reader.ReadAllAsync(cancellationToken))
+        {
+            string command = line.Trim();
+            if (command.Length > 0)
+            {
+                SubmitInput(command);
+            }
+        }
+    }
 
     private async Task HandleInputAsync(CancellationToken cancellationToken)
     {

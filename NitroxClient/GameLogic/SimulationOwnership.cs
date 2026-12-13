@@ -31,6 +31,11 @@ namespace NitroxClient.GameLogic
             return false;
         }
 
+        /// <summary>
+        ///     Copy of the locks this client believes it holds, for diagnostic snapshots.
+        /// </summary>
+        public List<KeyValuePair<NitroxId, SimulationLockType>> GetSimulatedLocks() => [.. simulatedIdsByLockType];
+
         public bool HasAnyLockType(NitroxId id)
         {
             return PlayerHasMinLockType(id, SimulationLockType.TRANSIENT);

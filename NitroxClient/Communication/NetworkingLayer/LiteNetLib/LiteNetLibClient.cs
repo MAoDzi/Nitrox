@@ -63,6 +63,11 @@ public class LiteNetLibClient : IClient
     public async Task StartAsync(string ipAddress, int serverPort)
     {
         Log.Info("Initializing LiteNetLibClient...");
+        PacketTrace.Init("client");
+        if (PacketTrace.FilePath != null)
+        {
+            Log.Info($"Packet trace: {PacketTrace.FilePath}");
+        }
 
         // ConfigureAwait(false) is needed because Unity uses a custom "UnitySynchronizationContext". Which makes async/await work like Unity coroutines.
         // Because this Task.Run is async-over-sync this would otherwise blocks the main thread as it wants to, without ConfigureAwait(false), continue on the same thread (i.e. main thread).
@@ -79,6 +84,7 @@ public class LiteNetLibClient : IClient
     public void Send(Packet packet)
     {
         byte[] packetData = packet.Serialize();
+        PacketTrace.Record("SEND", "server", packet, packetData.Length);
         dataWriter.Reset();
         dataWriter.Put(packetData.Length);
         dataWriter.Put(packetData);
@@ -106,6 +112,10 @@ public class LiteNetLibClient : IClient
         {
             reader.GetBytes(packetData, packetDataLength);
             Packet packet = Packet.Deserialize(packetData);
+            if (packet != null)
+            {
+                PacketTrace.Record("RECV", "server", packet, packetDataLength);
+            }
             packetReceiver.Add(packet);
             networkDebugger?.PacketReceived(packet, packetDataLength);
         }

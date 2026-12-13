@@ -91,6 +91,11 @@ public class EntityPositionBroadcaster : MonoBehaviour
         }
     }
 
+    /// <summary>
+    ///     Whether this client sends position updates for the entity, for diagnostic snapshots.
+    /// </summary>
+    public static bool IsWatching(NitroxId id) => watchingEntityIds.Contains(id);
+
     public static void StopWatchingEntity(NitroxId id)
     {
         watchingEntityIds.Remove(id);

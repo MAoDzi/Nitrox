@@ -1,6 +1,7 @@
 using System.Collections;
 using NitroxClient.GameLogic.InitialSync.Abstract;
 using Nitrox.Model.DataStructures;
+using Nitrox.Model.Networking;
 using Nitrox.Model.Subnautica.Packets;
 
 namespace NitroxClient.GameLogic.InitialSync;
@@ -18,6 +19,7 @@ public sealed class SimulationOwnershipInitialSyncProcessor : InitialSyncProcess
 
     public override IEnumerator Process(InitialPlayerSync packet, WaitScreen.ManualWaitItem waitScreenItem)
     {
+        PacketTrace.Note($"InitialSimulationOwnerships: {string.Join(" ", packet.InitialSimulationOwnerships)}");
         int entitiesSynced = 0;
         foreach (SimulatedEntity simulatedEntity in packet.InitialSimulationOwnerships)
         {

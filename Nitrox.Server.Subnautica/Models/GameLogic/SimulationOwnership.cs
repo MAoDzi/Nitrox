@@ -116,5 +116,16 @@ namespace Nitrox.Server.Subnautica.Models.GameLogic
                 return playerLocksById.TryGetValue(id, out playerLock);
             }
         }
+
+        /// <summary>
+        ///     Copy of every lock, for diagnostic snapshots.
+        /// </summary>
+        public List<KeyValuePair<NitroxId, PlayerLock>> GetAllLocks()
+        {
+            lock (playerLocksById)
+            {
+                return [.. playerLocksById];
+            }
+        }
     }
 }
