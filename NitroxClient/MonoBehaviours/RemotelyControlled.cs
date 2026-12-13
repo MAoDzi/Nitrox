@@ -1,7 +1,9 @@
 using NitroxClient.GameLogic;
 using NitroxClient.Unity.Smoothing;
+using Nitrox.Model.Subnautica.DataStructures;
 using RadicalLibrary;
 using UnityEngine;
+using static Nitrox.Model.Subnautica.Packets.EntityTransformUpdates;
 
 namespace NitroxClient.MonoBehaviours;
 
@@ -13,9 +15,14 @@ public class RemotelyControlled : MonoBehaviour
     private const float TELEPORT_DISTANCE = 5f;
 
     /// <summary>
-    ///     Time over which a gap with the owner's copy is closed when following swimming creatures.
+    ///     Time over which a gap with the owner's copy is closed when following swimming creatures without prediction.
     /// </summary>
     private const float CATCH_UP_TIME = 0.5f;
+
+    /// <summary>
+    ///     Time over which the gap between our copy and a new prediction fades out, so that a correction does not make it jump.
+    /// </summary>
+    private const float BLEND_TIME = 0.3f;
 
     /// <summary>
     ///     Paths older than this when received are replayed as if this old: past it, prediction is guesswork.
@@ -30,14 +37,14 @@ public class RemotelyControlled : MonoBehaviour
     private readonly SmoothVector smoothPosition = new SmoothVector();
     private readonly SmoothRotation smoothRotation = new SmoothRotation();
     private readonly PositionHistory history = new();
+    private readonly SwimPrediction prediction = new();
 
     private SwimBehaviour swimBehaviour;
     private WalkBehaviour walkBehaviour;
     private Rigidbody rigidbody;
-    private TimeManager timeManager;
 
     /// <summary>
-    ///     What remains to move to sit where the owner's copy is, applied little by little.
+    ///     Without prediction: what remains to move to sit where the owner's copy is, applied little by little.
     /// </summary>
     private Vector3 pendingCorrection;
 
@@ -46,20 +53,36 @@ public class RemotelyControlled : MonoBehaviour
     /// </summary>
     private Vector3 appliedCorrection;
 
+    /// <summary>
+    ///     With prediction: where our copy stands relative to the prediction, faded out over <see cref="BLEND_TIME" />.
+    /// </summary>
+    private Vector3 blend;
+
+    private Vector3 BodyPosition => rigidbody ? rigidbody.position : transform.position;
+
     public void Awake()
     {
         swimBehaviour = gameObject.GetComponent<SwimBehaviour>();
         walkBehaviour = gameObject.GetComponent<WalkBehaviour>();
         rigidbody = gameObject.GetComponent<Rigidbody>();
-        timeManager = this.Resolve<TimeManager>();
     }
 
     public void FixedUpdate()
     {
         if (swimBehaviour)
         {
-            ApplyPendingCorrection();
-            history.Add(timeManager.RealTimeElapsed, transform.position, appliedCorrection);
+            if (prediction.Valid)
+            {
+                DriveAlongPrediction();
+            }
+            else
+            {
+                ApplyPendingCorrection();
+            }
+            if (SyncClock.TryGetBodyTime(out double bodyTime))
+            {
+                history.Add(bodyTime, BodyPosition, appliedCorrection);
+            }
             return;
         }
         if (walkBehaviour || !rigidbody)
@@ -77,6 +100,8 @@ public class RemotelyControlled : MonoBehaviour
 
     public void UpdateOrientation(Vector3 position, Quaternion rotation)
     {
+        // A plain position to hold, not a motion to replay
+        prediction.Invalidate();
         TeleportIfTooFar(position, rotation);
 
         if (swimBehaviour)
@@ -94,29 +119,110 @@ public class RemotelyControlled : MonoBehaviour
     }
 
     /// <summary>
-    ///     Follows a path the owner's creature started at <paramref name="ownerTime" /> from <paramref name="startPosition" />.
+    ///     A swimming creature's state from its owner: a new path it started, or a correction because it drifted from its prediction.
     /// </summary>
     /// <remarks>
-    ///     A creature chases a point (the "carrot") moving along a Bézier curve from where it stood to its destination, and
-    ///     <see cref="Locomotion" /> caps its speed to the carrot's. Starting the curve from our own, lagging position and ignoring the time
-    ///     the update took to arrive left our copy behind for good. Instead we rebuild the owner's curve, move the carrot to where the owner's
-    ///     is now, measure how far our copy was from the owner's at the same instant and close that gap over <see cref="CATCH_UP_TIME" />.
+    ///     With prediction, our copy is driven along <see cref="SwimPrediction" />, which every player computes alike from the same state, while
+    ///     the game's own path following still turns it like the owner's. The owner sends a new state as soon as its creature drifts from the
+    ///     prediction (collisions, the AI's sudden stops, a change in level of detail), so the gap stays about that drift threshold.
     /// </remarks>
-    public void UpdateKnownSplineUser(Vector3 startPosition, Quaternion startRotation, Vector3 destination, Vector3 destinationDirection, float velocity, double ownerTime,
-                                      float sentinelTime, Vector3 bodyVelocity)
+    public void ReceiveSwimUpdate(SplineTransformUpdate update)
     {
-        double now = timeManager.RealTimeElapsed;
-        bool clocksReady = now > 0 && ownerTime > 0; // the shared clock reads 0 until the server has sent the time
-        float pathAge = clocksReady ? Mathf.Clamp((float)(now - ownerTime), 0f, MAX_PATH_AGE) : 0f;
-        bool measured = clocksReady & history.TrySample(ownerTime, out Vector3 ourPositionThen, out Vector3 correctionThen);
-        Vector3 gap = startPosition - (measured ? ourPositionThen : transform.position);
-        FishSyncStats.Record(gap.magnitude, (float)(now - ownerTime), measured, pendingCorrection.magnitude);
-
-        if (!FishSyncStats.CatchUpEnabled || !swimBehaviour)
+        bool clocksReady = SyncClock.TryGetBodyTime(out double now) && update.OwnerTime > 0;
+        if ((update.Flags & SwimFlags.NewPath) != 0)
         {
-            FollowFromOwnPosition(startPosition, startRotation, destination, destinationDirection, velocity);
+            bool measured = clocksReady & history.TrySample(update.OwnerTime, out Vector3 ourPositionThen, out _);
+            Vector3 gap = update.Position.ToUnity() - (measured ? ourPositionThen : BodyPosition);
+            FishSyncStats.Record(gap.magnitude, clocksReady ? (float)(now - update.OwnerTime) : 0f, measured, prediction.Valid ? blend.magnitude : pendingCorrection.magnitude);
+        }
+        else
+        {
+            FishSyncStats.CorrectionReceived();
+        }
+
+        if (FishSyncStats.PredictionEnabled && clocksReady && swimBehaviour && !walkBehaviour)
+        {
+            FollowPrediction(update, now);
             return;
         }
+
+        prediction.Invalidate();
+        if (!FishSyncStats.CatchUpEnabled || !swimBehaviour)
+        {
+            FollowFromOwnPosition(update.PathStart.ToUnity(), update.Rotation.ToUnity(), update.DestinationPosition.ToUnity(), update.DestinationDirection.ToUnity(), update.Velocity);
+            return;
+        }
+        CatchUp(update, now, clocksReady);
+    }
+
+    private void FollowPrediction(SplineTransformUpdate update, double now)
+    {
+        Vector3 shown = BodyPosition;
+        prediction.Reset(update, gameObject);
+        prediction.AdvanceTo(now);
+        Vector3 predicted = prediction.PositionAt(now);
+        pendingCorrection = Vector3.zero;
+        blend = shown - predicted;
+        if (blend.sqrMagnitude > TELEPORT_DISTANCE * TELEPORT_DISTANCE)
+        {
+            Teleport(predicted, update.Rotation.ToUnity());
+            blend = Vector3.zero;
+        }
+
+        // The game's path following steers and turns our copy like the owner's: same path, chased point where the owner's is now
+        SetOwnerPath(update);
+        if (prediction.Driving)
+        {
+            StartDriving(prediction.Sentinel, update.MaxVelocity);
+        }
+        else
+        {
+            swimBehaviour.splineFollowing.Idle();
+        }
+        if (rigidbody && !rigidbody.isKinematic)
+        {
+            rigidbody.velocity = prediction.Velocity;
+        }
+    }
+
+    /// <summary>
+    ///     Steers the rigidbody so that it reaches the prediction, plus the fading <see cref="blend" />, at the end of this physics step.
+    ///     Going through its velocity keeps collisions and Unity's interpolation working.
+    /// </summary>
+    private void DriveAlongPrediction()
+    {
+        if (!SyncClock.TryGetStepEndTime(out double stepEnd))
+        {
+            return;
+        }
+        prediction.AdvanceTo(stepEnd);
+        blend *= Mathf.Exp(-Time.fixedDeltaTime / BLEND_TIME);
+        if (!rigidbody || rigidbody.isKinematic)
+        {
+            // Held by something else (stasis, a grab)
+            return;
+        }
+        Vector3 target = prediction.PositionAt(stepEnd) + blend;
+        Vector3 delta = target - rigidbody.position;
+        if (delta.sqrMagnitude > TELEPORT_DISTANCE * TELEPORT_DISTANCE)
+        {
+            // Stuck behind an obstacle the owner's creature went around
+            Teleport(target, transform.rotation);
+            rigidbody.velocity = prediction.Velocity;
+            return;
+        }
+        rigidbody.velocity = delta / Time.fixedDeltaTime;
+    }
+
+    /// <summary>
+    ///     Without prediction: rebuilds the owner's path, moves the chased point to where the owner's is now, measures how far our copy was from
+    ///     the owner's at the same instant and closes that gap over <see cref="CATCH_UP_TIME" />. The copy then swims with its own physics.
+    /// </summary>
+    private void CatchUp(SplineTransformUpdate update, double now, bool clocksReady)
+    {
+        float pathAge = clocksReady ? Mathf.Clamp((float)(now - update.OwnerTime), 0f, MAX_PATH_AGE) : 0f;
+        bool measured = clocksReady & history.TrySample(update.OwnerTime, out Vector3 ourPositionThen, out Vector3 correctionThen);
+        Vector3 gap = update.Position.ToUnity() - (measured ? ourPositionThen : BodyPosition);
 
         // Corrections applied since then already closed part of the gap measured at that instant
         Vector3 missing = measured ? gap - (appliedCorrection - correctionThen) : gap;
@@ -124,18 +230,22 @@ public class RemotelyControlled : MonoBehaviour
         {
             Move(missing);
             pendingCorrection = Vector3.zero;
-            transform.rotation = startRotation;
+            transform.rotation = update.Rotation.ToUnity();
         }
         else
         {
             pendingCorrection = missing;
         }
 
-        FollowOwnerPath(startPosition, startRotation, destination, destinationDirection, velocity, sentinelTime, pathAge);
+        SetOwnerPath(update);
+        SplineFollowing spline = swimBehaviour.splineFollowing;
+        // The owner's next step of the chased point also covers the time since its previous step
+        float sentinelTime = StepSentinel(spline, update.SentinelTime, Mathf.Max(0f, update.CarrotSinceLast));
+        StartDriving(AdvanceSentinel(spline, sentinelTime, pathAge), update.MaxVelocity);
         if (rigidbody && FishSyncStats.SyncBodyVelocity)
         {
             // Speed changes are capped by the game: starting the path with another speed than the owner's makes both drift apart
-            rigidbody.velocity = bodyVelocity;
+            rigidbody.velocity = update.BodyVelocity.ToUnity();
         }
     }
 
@@ -163,35 +273,40 @@ public class RemotelyControlled : MonoBehaviour
     }
 
     /// <summary>
-    ///     Same as <see cref="SplineFollowing.GoTo" /> but with the owner's start point and orientation instead of ours, and the carrot moved
-    ///     forward by the time elapsed since the owner computed the path.
+    ///     <see cref="SplineFollowing.UpdatePath" /> with the owner's start point and direction instead of ours.
     /// </summary>
-    private void FollowOwnerPath(Vector3 startPosition, Quaternion startRotation, Vector3 destination, Vector3 destinationDirection, float velocity, float sentinelTime,
-                                 float pathAge)
+    private void SetOwnerPath(SplineTransformUpdate update)
     {
+        Vector3 destination = update.DestinationPosition.ToUnity();
+        Vector3 destinationDirection = update.DestinationDirection.ToUnity();
         swimBehaviour.originalTargetPosition = destination;
         swimBehaviour.originalTargetDirection = destinationDirection;
-        swimBehaviour.originalVelocity = velocity;
+        swimBehaviour.originalVelocity = update.Velocity;
 
         SplineFollowing spline = swimBehaviour.splineFollowing;
         spline.targetPosition = destination;
         spline.targetDirection = destinationDirection;
-        spline.medianSpeed = velocity;
-
-        // SplineFollowing.UpdatePath, from the owner's start
-        spline.p0 = startPosition;
-        spline.v0 = startRotation * Vector3.forward;
+        spline.medianSpeed = update.Velocity;
+        spline.p0 = update.PathStart.ToUnity();
+        spline.v0 = update.PathStartDirection.ToUnity();
         spline.p1 = destination;
         spline.v1 = destinationDirection;
         float length = Mathf.Clamp(SplineFollowing.ComputeLength(spline.p0, spline.p1, spline.v0, spline.v1), 1f, 50f);
         spline.c0 = spline.p0 + spline.v0 * length / 3f;
         spline.c1 = spline.p1 - spline.v1 * length / 3f;
-        spline.sentinelTime = AdvanceSentinel(spline, sentinelTime, pathAge);
-        // Our next step must only count time from now on: the owner's pause before this path is already in sentinelTime
-        spline.lastUpdateTime = Time.time;
+    }
 
+    /// <summary>
+    ///     End of <see cref="SplineFollowing.GoTo" />, with the chased point at <paramref name="sentinelTime" />.
+    /// </summary>
+    private void StartDriving(float sentinelTime, float maxVelocity)
+    {
+        SplineFollowing spline = swimBehaviour.splineFollowing;
+        spline.sentinelTime = sentinelTime;
+        // Our next step must only count time from now on: the time before is already in sentinelTime
+        spline.lastUpdateTime = Time.time;
         spline.driving = true;
-        spline.locomotion.maxVelocity = velocity;
+        spline.locomotion.maxVelocity = maxVelocity;
         BehaviourUpdateUtils.Register(spline);
     }
 
@@ -238,8 +353,19 @@ public class RemotelyControlled : MonoBehaviour
         appliedCorrection += offset;
     }
 
+    private void Teleport(Vector3 position, Quaternion rotation)
+    {
+        if (rigidbody)
+        {
+            rigidbody.position = position;
+            rigidbody.rotation = rotation;
+        }
+        transform.SetPositionAndRotation(position, rotation);
+    }
+
     public void UpdateKnownSplineUser(Vector3 currentPosition, Quaternion currentRotation, Vector3 destination, Vector3 destinationDirection, float velocity)
     {
+        prediction.Invalidate();
         FollowFromOwnPosition(currentPosition, currentRotation, destination, destinationDirection, velocity);
     }
 

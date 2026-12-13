@@ -23,19 +23,13 @@ internal sealed class EntityTransformUpdatesProcessor(SimulationOwnership simula
             }
 
             RemotelyControlled remotelyControlled = RemotelyControlled.Ensure(gameObject);
-            ;
-
-            Vector3 position = update.Position.ToUnity();
-            Quaternion rotation = update.Rotation.ToUnity();
-
             if (update is SplineTransformUpdate splineUpdate)
             {
-                remotelyControlled.UpdateKnownSplineUser(position, rotation, splineUpdate.DestinationPosition.ToUnity(), splineUpdate.DestinationDirection.ToUnity(), splineUpdate.Velocity,
-                                                         splineUpdate.OwnerTime, splineUpdate.SentinelTime, splineUpdate.BodyVelocity.ToUnity());
+                remotelyControlled.ReceiveSwimUpdate(splineUpdate);
             }
             else
             {
-                remotelyControlled.UpdateOrientation(position, rotation);
+                remotelyControlled.UpdateOrientation(update.Position.ToUnity(), update.Rotation.ToUnity());
             }
         }
         return Task.CompletedTask;

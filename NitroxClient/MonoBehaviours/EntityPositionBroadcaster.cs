@@ -16,13 +16,28 @@ public class EntityPositionBroadcaster : MonoBehaviour
 {
     public static readonly float BROADCAST_INTERVAL = 0.25f;
 
+    /// <summary>
+    ///     Swimming creatures' states wait at most this long before being sent: corrections must arrive quickly, a burst of them must not
+    ///     flood the network (only an entity's latest state is sent).
+    /// </summary>
+    private const float SWIM_SEND_INTERVAL = 0.1f;
+
     private static HashSet<NitroxId> watchingEntityIds = new();
 
     private static Dictionary<NitroxId, SplineTransformUpdate> splineUpdatesById = new();
 
+    /// <summary>
+    ///     Swimming creatures we simulate, each with the prediction other players make of it from the last state we sent.
+    /// </summary>
+    private static readonly Dictionary<NitroxId, OwnedSwimmer> swimmersById = new();
+
+    private static readonly List<NitroxId> lostSwimmers = new();
+
     private IPacketSender packetSender;
 
     private float time;
+
+    private float swimTime;
 
     public void Awake()
     {
@@ -31,6 +46,16 @@ public class EntityPositionBroadcaster : MonoBehaviour
 
     public void Update()
     {
+        SyncClock.Sample();
+        FishSyncStats.Tick(swimmersById.Count);
+
+        swimTime += Time.deltaTime;
+        if (splineUpdatesById.Count > 0 && swimTime >= (FishSyncStats.PredictionEnabled ? SWIM_SEND_INTERVAL : BROADCAST_INTERVAL))
+        {
+            swimTime = 0;
+            SendSplineUpdates();
+        }
+
         time += Time.deltaTime;
 
         // Only do on a specific cadence to avoid hammering server
@@ -55,6 +80,73 @@ public class EntityPositionBroadcaster : MonoBehaviour
         }
     }
 
+    /// <summary>
+    ///     Compares each swimming creature we simulate with what other players predict of it, and sends its state when they drift apart.
+    /// </summary>
+    public void FixedUpdate()
+    {
+        if (swimmersById.Count == 0 || !SyncClock.TryGetBodyTime(out double now))
+        {
+            return;
+        }
+        float threshold = FishSyncStats.DriftThreshold;
+        foreach (KeyValuePair<NitroxId, OwnedSwimmer> pair in swimmersById)
+        {
+            OwnedSwimmer swimmer = pair.Value;
+            if (!swimmer.Spline || !watchingEntityIds.Contains(pair.Key))
+            {
+                lostSwimmers.Add(pair.Key);
+                continue;
+            }
+            SwimPrediction prediction = swimmer.Prediction;
+            if (!prediction.Valid)
+            {
+                continue;
+            }
+            prediction.AdvanceTo(now);
+            Vector3 drift = swimmer.Body.position - prediction.PositionAt(now);
+            if (drift.sqrMagnitude > threshold * threshold || swimmer.Body.isKinematic != prediction.Frozen || StoppedUnexpectedly(swimmer))
+            {
+                RecordSwimState(pair.Key, swimmer, false);
+            }
+        }
+        foreach (NitroxId id in lostSwimmers)
+        {
+            swimmersById.Remove(id);
+        }
+        lostSwimmers.Clear();
+    }
+
+    /// <summary>
+    ///     The AI stopped the creature (SplineFollowing.Idle) away from its destination, which the prediction cannot guess.
+    /// </summary>
+    private static bool StoppedUnexpectedly(OwnedSwimmer swimmer)
+    {
+        SwimPrediction prediction = swimmer.Prediction;
+        float range = prediction.TargetRange * 2f;
+        return prediction.Driving && !swimmer.Spline.driving && (prediction.Destination - swimmer.Body.position).sqrMagnitude > range * range;
+    }
+
+    private void SendSplineUpdates()
+    {
+        // Only send data for entities still simulated by the local player
+        SimulationOwnership simulationOwnership = this.Resolve<SimulationOwnership>();
+        List<EntityTransformUpdate> updates = new();
+        foreach (SplineTransformUpdate update in splineUpdatesById.Values)
+        {
+            if (simulationOwnership.HasAnyLockType(update.Id))
+            {
+                updates.Add(update);
+                FishSyncStats.Sent((update.Flags & SwimFlags.NewPath) != 0);
+            }
+        }
+        splineUpdatesById.Clear();
+        if (updates.Count > 0)
+        {
+            packetSender.Send(new EntityTransformUpdates(updates));
+        }
+    }
+
     private List<EntityTransformUpdate> BuildUpdates(Dictionary<NitroxId, GameObject> nonSplineEntitiesById)
     {
         List<EntityTransformUpdate> updates = new();
@@ -66,13 +158,6 @@ public class EntityPositionBroadcaster : MonoBehaviour
                 updates.Add(new RawTransformUpdate(gameObjectWithId.Key, gameObjectWithId.Value.transform.position.ToDto(), gameObjectWithId.Value.transform.rotation.ToDto()));
             }
         }
-
-        // Only send data for entities still simulated by the local player
-        updates.AddRange(splineUpdatesById.Values.Where(
-            splineUpdate => this.Resolve<SimulationOwnership>().HasAnyLockType(splineUpdate.Id)
-        ));
-        
-        splineUpdatesById.Clear();
 
         return updates;
     }
@@ -99,30 +184,97 @@ public class EntityPositionBroadcaster : MonoBehaviour
     public static void StopWatchingEntity(NitroxId id)
     {
         watchingEntityIds.Remove(id);
+        swimmersById.Remove(id);
     }
 
-    private static TimeManager timeManager;
-
     /// <summary>
-    ///     Records the path the creature just started: its start point (p0, where it stood when the path was computed), its orientation,
-    ///     its destination, its speed, the progress of the point it chases and the shared time, so receivers can replay the same path in step.
+    ///     The creature just started a new path: records its state so receivers replay the same path in step, and predicts it from now on.
     /// </summary>
     public static void RegisterSplineMovementChange(NitroxId id, SplineFollowing splineFollowing)
     {
-        if (watchingEntityIds.Contains(id))
+        if (!watchingEntityIds.Contains(id))
         {
-            timeManager ??= NitroxServiceLocator.LocateService<TimeManager>();
-            float sentinelTime = splineFollowing.sentinelTime;
-            if (splineFollowing.respectLOD)
-            {
-                // The game's next step covers all the time since its previous one: after a pause, the carrot leaps ahead.
-                // Receivers only know about the time after this instant, so the time before it is counted here.
-                sentinelTime = RemotelyControlled.StepSentinel(splineFollowing, sentinelTime, Mathf.Max(0f, Time.time - splineFollowing.lastUpdateTime));
-            }
-            splineUpdatesById[id] = new(id, splineFollowing.p0.ToDto(), splineFollowing.transform.rotation.ToDto(), splineFollowing.targetPosition.ToDto(),
-                                        splineFollowing.targetDirection.ToDto(), splineFollowing.medianSpeed, timeManager.RealTimeElapsed, sentinelTime,
-                                        splineFollowing.useRigidbody.velocity.ToDto());
+            return;
         }
+        if (!swimmersById.TryGetValue(id, out OwnedSwimmer swimmer) || swimmer.Spline != splineFollowing)
+        {
+            swimmer = new OwnedSwimmer(splineFollowing);
+            // Walkers stand on the ground, which the prediction knows nothing about: they only send their paths
+            if (FishSyncStats.PredictionEnabled && !splineFollowing.GetComponent<WalkBehaviour>())
+            {
+                swimmersById[id] = swimmer;
+            }
+        }
+        RecordSwimState(id, swimmer, true);
+    }
+
+    /// <summary>
+    ///     Records the creature's whole motion state for the next send and restarts the prediction from it, as receivers will.
+    /// </summary>
+    private static void RecordSwimState(NitroxId id, OwnedSwimmer swimmer, bool newPath)
+    {
+        double ownerTime = SyncClock.TryGetBodyTime(out double bodyTime) ? bodyTime : 0; // 0 tells receivers the clock was not ready
+        SplineTransformUpdate update = CaptureSwimState(id, swimmer.Spline, ownerTime, newPath);
+        splineUpdatesById[id] = update;
+        if (ownerTime > 0)
+        {
+            swimmer.Prediction.Reset(update, swimmer.Spline.gameObject);
+        }
+    }
+
+    private static SplineTransformUpdate CaptureSwimState(NitroxId id, SplineFollowing spline, double ownerTime, bool newPath)
+    {
+        Rigidbody body = spline.useRigidbody;
+        Locomotion locomotion = spline.locomotion;
+        bool locomotionOn = locomotion && locomotion.isActiveAndEnabled;
+
+        SwimFlags flags = SwimFlags.None;
+        if (spline.driving && locomotionOn)
+        {
+            flags |= SwimFlags.Driving;
+        }
+        if (body.isKinematic)
+        {
+            flags |= SwimFlags.Frozen;
+        }
+        if (!locomotionOn)
+        {
+            flags |= SwimFlags.NoLocomotion;
+        }
+        if (newPath)
+        {
+            flags |= SwimFlags.NewPath;
+        }
+
+        // When the chased point moves next, and how much time its move covers (SplineFollowing.ManagedUpdate)
+        float bodyGameTime = Time.inFixedTimeStep ? Time.fixedTime : Time.fixedTime + Time.fixedDeltaTime;
+        float interval = CarrotInterval(spline);
+        float carrotDelay = spline.respectLOD ? spline.nextUpdateTime - bodyGameTime : 0f;
+        float carrotSinceLast = spline.respectLOD ? bodyGameTime - spline.lastUpdateTime : interval;
+
+        return new SplineTransformUpdate(id, body.position.ToDto(), spline.transform.rotation.ToDto(), spline.targetPosition.ToDto(), spline.targetDirection.ToDto(),
+                                         spline.medianSpeed, ownerTime, spline.sentinelTime, body.velocity.ToDto(), spline.p0.ToDto(), spline.v0.ToDto(),
+                                         locomotion ? locomotion.acceleration.ToDto() : Vector3.zero.ToDto(), locomotion ? locomotion.maxVelocity : spline.medianSpeed,
+                                         carrotDelay, carrotSinceLast, interval, flags);
+    }
+
+    /// <summary>
+    ///     Time between two moves of the chased point: set by the level of detail (SplineFollowing.ManagedUpdate), but at most once per frame.
+    /// </summary>
+    private static float CarrotInterval(SplineFollowing spline)
+    {
+        float frame = Mathf.Max(Time.smoothDeltaTime, 0.005f);
+        if (!spline.respectLOD || !spline.levelOfDetail)
+        {
+            return frame;
+        }
+        float frequency = spline.levelOfDetail.current switch
+        {
+            LODState.Full => 0.033333f,
+            LODState.Medium => 0.2f,
+            _ => 0.5f
+        };
+        return Mathf.Max(frequency, frame);
     }
 
     public static void RemoveEntityMovementControl(GameObject gameObject, NitroxId entityId)
@@ -132,5 +284,18 @@ public class EntityPositionBroadcaster : MonoBehaviour
             Destroy(remotelyControlled);
         }
         StopWatchingEntity(entityId);
+    }
+
+    private sealed class OwnedSwimmer
+    {
+        public readonly SplineFollowing Spline;
+        public readonly Rigidbody Body;
+        public readonly SwimPrediction Prediction = new();
+
+        public OwnedSwimmer(SplineFollowing spline)
+        {
+            Spline = spline;
+            Body = spline.useRigidbody;
+        }
     }
 }

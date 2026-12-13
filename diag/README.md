@@ -44,13 +44,24 @@ Le serveur accepte aussi des commandes par un tuyau : lancé avec l'entrée redi
 Variables d'environnement à passer au jeu (par exemple devant `diag/second-client.sh`) :
 - `NITROX_FAKE_LATENCY_MS=120` retarde de 120 ms chaque paquet reçu, pour essayer la synchro comme sur Internet avec
   deux jeux sur la même machine ;
-- `NITROX_FISH_CATCHUP=0` remet l'ancien suivi des poissons, pour comparer avec le rattrapage.
+- `NITROX_FISH_CATCHUP=0` remet l'ancien suivi des poissons (ni rattrapage ni prédiction), pour comparer.
+- `NITROX_FISH_PREDICT=0` garde le rattrapage mais coupe la prédiction partagée (voir plus bas).
+- `NITROX_FISH_THRESHOLD=0.3` : écart (en mètres) entre le poisson et sa prédiction au-delà duquel le contrôleur envoie
+  une correction.
 - `NITROX_FISH_VELOCITY=0` laisse la copie démarrer chaque trajectoire à sa propre vitesse au lieu de celle du poisson
-  d'origine.
+  d'origine (rattrapage seulement).
 
-Toutes les 10 s, le journal du joueur (`game[<nom>]-<date>.log`) contient une ligne `[FishSync]` : nombre de mises à jour
-de trajectoire reçues, écart entre sa copie et le poisson du contrôleur au même instant (moyenne, médiane, 90e centile,
-maximum) et âge des mises à jour à leur arrivée.
+Toutes les 10 s, le journal du joueur (`game[<nom>]-<date>.log`) contient une ligne `[FishSync]` : mode, nombre de
+nouvelles trajectoires reçues, écart entre sa copie et le poisson du contrôleur au même instant (moyenne, médiane,
+90e centile, maximum), âge des mises à jour à leur arrivée, corrections reçues, et côté contrôleur le nombre de trajectoires
+et de corrections envoyées.
+
+### Prédiction partagée des poissons
+Le contrôleur et les autres joueurs font tourner la même simulation simplifiée du poisson (`SwimPrediction` : la courbe de
+la trajectoire, le point visé qu'elle recalcule au rythme du jeu, l'accélération de `Locomotion`, la gravité et le
+freinage de l'eau), sur une horloge commune (`SyncClock`). Le contrôleur compare à chaque pas physique son vrai poisson à
+cette prédiction et n'envoie une correction que si l'écart dépasse le seuil, ou si le poisson s'arrête ou se fige. Les
+copies suivent la prédiction et effacent l'écart restant en 0,3 s.
 
 ## Corrections apportées grâce à ces outils
 1. Le serveur retirait un verrou de simulation sans prévenir le joueur quand celui-ci quittait une zone et que personne ne
@@ -65,3 +76,5 @@ maximum) et âge des mises à jour à leur arrivée.
 4. Les bancs de poissons (HoopfishSchool, BoomerangFishSchool…) ne figuraient pas dans la liste écrite à la main des
    créatures qui bougent : personne ne les contrôlait et chaque joueur les voyait ailleurs. Le serveur repère maintenant
    tout seul les objets qui bougent : ceux qui portent `SwimBehaviour`, `WalkBehaviour` ou `Locomotion` (57 sur 3336).
+5. Les copies de poissons suivaient avec environ 1 m de retard (médiane). Avec la prédiction partagée, l'écart médian tombe
+   à environ 0,12 m (90e centile environ 0,3 m) avec 120 ms de latence simulée.
