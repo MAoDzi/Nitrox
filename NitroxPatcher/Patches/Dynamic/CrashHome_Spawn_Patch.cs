@@ -19,12 +19,22 @@ public sealed partial class CrashHome_Spawn_Patch : NitroxPatch, IDynamicPatch
 
     public static bool Prefix(CrashHome __instance)
     {
-        if (__instance.TryGetNitroxId(out NitroxId crashHomeId) &&
-            Resolve<SimulationOwnership>().HasAnyLockType(crashHomeId))
+        if (!__instance.TryGetNitroxId(out NitroxId crashHomeId) || !Resolve<SimulationOwnership>().HasAnyLockType(crashHomeId))
         {
-            return true;
+            return false;
         }
-        return false;
+        if (__instance.crash)
+        {
+            // A respawn scheduled while the home's crashfish was not loaded yet: it is there, so no second one
+            __instance.spawnTime = -1f;
+            Optional<EntityMetadata> metadata = Resolve<EntityMetadataManager>().Extract(__instance);
+            if (metadata.HasValue)
+            {
+                Resolve<Entities>().BroadcastMetadataUpdate(crashHomeId, metadata.Value);
+            }
+            return false;
+        }
+        return true;
     }
 
     /*
@@ -60,7 +70,9 @@ public sealed partial class CrashHome_Spawn_Patch : NitroxPatch, IDynamicPatch
         }
 
         // Create the entity
-        WorldEntity crashFishEntity = new(crashFishObject.transform.ToWorldDto(), (int)largeWorldEntity.cellLevel, uniqueIdentifier.classId, false, crashFishId, TechType.Crash.ToDto(), null, crashHomeId, new List<Entity>());
+        // Relative to its home, like every child entity: the server composes it with the home's transform
+        WorldEntity crashFishEntity = new(crashFishObject.transform.ToLocalDto(), (int)largeWorldEntity.cellLevel, uniqueIdentifier.classId, false, crashFishId, TechType.Crash.ToDto(), null, crashHomeId, new List<Entity>());
         Resolve<Entities>().BroadcastEntitySpawnedByClient(crashFishEntity);
+        Log.Debug($"[CrashSync] {crashFishId} grew at {crashFishObject.transform.position}, saved relative to its home {crashFishEntity.Transform.LocalPosition}");
     }
 }

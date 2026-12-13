@@ -1,5 +1,8 @@
 using System.Collections;
+using Nitrox.Model.Core;
 using Nitrox.Model.DataStructures;
+using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities.Metadata;
+using NitroxClient.GameLogic.Spawning.Metadata;
 using NitroxClient.GameLogic.Spawning.Metadata.Processor;
 using Nitrox.Model.Subnautica.DataStructures.GameLogic.Entities;
 using UnityEngine;
@@ -72,10 +75,55 @@ public class CrashEntitySpawner : IWorldEntitySpawner, IWorldEntitySyncSpawner
 
     private static void SetupObject(WorldEntity worldEntity, Crash crash, CrashHome crashHome)
     {
-        crash.transform.SetPositionAndRotation(worldEntity.Transform.Position.ToUnity(), worldEntity.Transform.Rotation.ToUnity());
-        crash.transform.localScale = worldEntity.Transform.LocalScale.ToUnity();
+        // Like CrashHome.Spawn: the crashfish's transform is relative to its home
+        Transform crashTransform = crash.transform;
+        Vector3 position = worldEntity.Transform.LocalPosition.ToUnity();
+        Quaternion rotation = worldEntity.Transform.LocalRotation.ToUnity();
+        crashTransform.SetParent(crashHome.transform, false);
+        if (IsSavedInWorldSpace(position, crashHome.transform.position))
+        {
+            crashTransform.SetPositionAndRotation(position, rotation);
+        }
+        else
+        {
+            crashTransform.localPosition = position;
+            crashTransform.localRotation = rotation;
+        }
+        crashTransform.localScale = worldEntity.Transform.LocalScale.ToUnity();
         crashHome.crash = crash;
+        CancelPendingRespawn(crashHome);
         CrashHomeMetadataProcessor.UpdateCrashHomeOpen(crashHome);
         LargeWorldStreamer.main.MakeEntityTransient(crash.gameObject);
+        Log.Debug($"[CrashSync] {worldEntity.Id} spawned at {crashTransform.position} (saved {position}, home at {crashHome.transform.position})");
+    }
+
+    /// <summary>
+    ///     A home loaded before its crashfish believes it died and schedules a new one in 20 minutes, which then made a second crashfish
+    ///     in the same home. Its crashfish being there, nothing is pending, as when the game spawns one.
+    /// </summary>
+    private static void CancelPendingRespawn(CrashHome crashHome)
+    {
+        if (crashHome.spawnTime < 0f)
+        {
+            return;
+        }
+        crashHome.spawnTime = -1f;
+        if (crashHome.TryGetNitroxId(out NitroxId crashHomeId) && NitroxServiceLocator.LocateService<SimulationOwnership>().HasAnyLockType(crashHomeId))
+        {
+            Optional<EntityMetadata> metadata = NitroxServiceLocator.LocateService<EntityMetadataManager>().Extract(crashHome);
+            if (metadata.HasValue)
+            {
+                NitroxServiceLocator.LocateService<Entities>().BroadcastMetadataUpdate(crashHomeId, metadata.Value);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Crashfish used to be saved with their world position. A crashfish never strays far from its home: a position closer to the home's
+    ///     world position than to the home itself is one of those.
+    /// </summary>
+    private static bool IsSavedInWorldSpace(Vector3 savedPosition, Vector3 homePosition)
+    {
+        return (savedPosition - homePosition).sqrMagnitude < savedPosition.sqrMagnitude;
     }
 }

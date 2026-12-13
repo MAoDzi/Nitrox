@@ -208,8 +208,9 @@ public sealed partial class uGUI_SceneIntro_IntroSequence_Patch : NitroxPatch, I
         return false;
     }
 
+    // coop-build: test clients started with --instantlaunch skip it in release builds too, as nobody presses a key for them
     private static bool ShouldSkipIntroForDebug() =>
-        !NitroxEnvironment.IsReleaseMode &&
+        (!NitroxEnvironment.IsReleaseMode || NitroxEnvironment.CommandLineArgs.Any(x => x.Equals("--instantlaunch", StringComparison.OrdinalIgnoreCase))) &&
         !NitroxEnvironment.CommandLineArgs.Any(x => x.Equals("--noskipintro", StringComparison.OrdinalIgnoreCase));
 
     private static void StartRemoteCinematic()

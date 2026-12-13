@@ -48,6 +48,7 @@ public class EntityPositionBroadcaster : MonoBehaviour
     {
         SyncClock.Sample();
         FishSyncStats.Tick(swimmersById.Count);
+        CrashfishSync.DebugTick(this.Resolve<SimulationOwnership>(), this.Resolve<PlayerManager>());
 
         swimTime += Time.deltaTime;
         if (splineUpdatesById.Count > 0 && swimTime >= (FishSyncStats.PredictionEnabled ? SWIM_SEND_INTERVAL : BROADCAST_INTERVAL))

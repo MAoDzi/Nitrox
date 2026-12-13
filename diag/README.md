@@ -54,7 +54,19 @@ Variables d'environnement à passer au jeu (par exemple devant `diag/second-clie
 Toutes les 10 s, le journal du joueur (`game[<nom>]-<date>.log`) contient une ligne `[FishSync]` : mode, nombre de
 nouvelles trajectoires reçues, écart entre sa copie et le poisson du contrôleur au même instant (moyenne, médiane,
 90e centile, maximum), âge des mises à jour à leur arrivée, corrections reçues, et côté contrôleur le nombre de trajectoires
-et de corrections envoyées.
+et de corrections envoyées. Les Crashfish rejoués écrivent une ligne `[CrashSync]`.
+
+La commande serveur `tpp <joueur> <x> <y> <z>` téléporte un joueur depuis la console du serveur, pour amener les joueurs
+de test près de ce qu'on veut observer. Les joueurs lancés avec `--instantlaunch` sautent l'intro (sinon ils restent assis
+dans la capsule et la téléportation est annulée). Sous l'eau, ils se noient au bout d'environ 45 s et réapparaissent dans
+la capsule.
+
+Pour tester les Crashfish :
+- `NITROX_CRASH_DEBUG=1` écrit toutes les 2 s, pour chaque Crashfish à moins de 20 m d'un joueur, une ligne `[CrashDebug]` :
+  contrôleur, état, agressivité, cible, champ de vision, terrain entre elle et le joueur, joueurs attaquables ;
+- `NITROX_CRASH_SEEK=1` (avec le précédent) déplace le joueur local, quand une Crashfish proche ne le voit pas, au point le
+  plus proche où elle le voit, puis le fait nager en rond. Une Crashfish au repos a le centre légèrement enfoncé dans le sol,
+  et la roche bloque presque toutes les directions de regard ; elle ne réagit pas non plus à une cible immobile.
 
 ### Prédiction partagée des poissons
 Le contrôleur et les autres joueurs font tourner la même simulation simplifiée du poisson (`SwimPrediction` : la courbe de
@@ -78,3 +90,16 @@ copies suivent la prédiction et effacent l'écart restant en 0,3 s.
    tout seul les objets qui bougent : ceux qui portent `SwimBehaviour`, `WalkBehaviour` ou `Locomotion` (57 sur 3336).
 5. Les copies de poissons suivaient avec environ 1 m de retard (médiane). Avec la prédiction partagée, l'écart médian tombe
    à environ 0,12 m (90e centile environ 0,3 m) avec 120 ms de latence simulée.
+6. Les Crashfish ne sortaient jamais de leur plante chez les autres joueurs : seul le contrôleur faisait tourner leur IA.
+   Le contrôleur envoie maintenant leurs changements d'état (agité, en colère, attaque, gonflement) et leur explosion, que
+   les copies rejouent (`CrashStateChanged`, avec la position de la Crashfish chez le contrôleur). Vérifié dans les deux
+   sens (cible = contrôleur, cible = l'autre joueur) : attaque, poursuite, gonflement, explosion. La copie explose à
+   l'endroit où l'originale a explosé et blesse le joueur local selon la formule du jeu (3,3 m : 80 → 63 PV).
+   Leur position était aussi enregistrée deux fois décalée par le serveur après un redémarrage : elle est maintenant
+   relative à leur plante, comme pour les autres objets rattachés. Le serveur convertit les anciennes sauvegardes au
+   chargement, et le chargement d'une plante ne réécrit plus la position d'une Crashfish déjà placée (les nouvelles
+   apparaissaient sinon à l'origine du monde). Vérifié : 20 Crashfish sur 20 à leur place chez le serveur, après son
+   redémarrage et chez le joueur.
+7. Une plante chargée avant sa Crashfish la croyait morte et en faisait pousser une deuxième 20 minutes plus tard (6 plantes
+   en double dans la sauvegarde de test). La repousse en attente est maintenant annulée dès que sa Crashfish arrive, et une
+   plante qui a déjà la sienne n'en fait plus pousser. Vérifié en avançant l'heure de 30 minutes : aucun nouveau doublon.

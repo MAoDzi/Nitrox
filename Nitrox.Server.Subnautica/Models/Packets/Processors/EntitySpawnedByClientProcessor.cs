@@ -26,6 +26,11 @@ internal sealed class EntitySpawnedByClientProcessor(PlayerManager playerManager
         SimulatedEntity simulatedEntity = null;
         if (entity is WorldEntity worldEntity)
         {
+            // A child's transform is relative to its parent, as when the world is loaded: link them so its world position (and cell) are right
+            if (worldEntity.ParentId != null && worldEntity.Transform != null && entityRegistry.TryGetEntityById(worldEntity.ParentId, out WorldEntity parentWorldEntity))
+            {
+                worldEntity.Transform.SetParent(parentWorldEntity.Transform, false);
+            }
             worldEntityManager.TrackEntityInTheWorld(worldEntity);
         }
 

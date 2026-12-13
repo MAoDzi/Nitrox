@@ -264,11 +264,24 @@ internal class WorldService : IHostedService
 
                     if (entity is WorldEntity worldEntity && parentEntity is WorldEntity parentWorldEntity)
                     {
+                        NitroxVector3 savedPosition = worldEntity.Transform.LocalPosition;
+                        NitroxQuaternion savedRotation = worldEntity.Transform.LocalRotation;
                         worldEntity.Transform.SetParent(parentWorldEntity.Transform, false);
+                        if (IsCrashSavedInWorldSpace(worldEntity, parentWorldEntity, savedPosition))
+                        {
+                            // Crashfish used to be saved with their world position: keep it, now relative to their home
+                            worldEntity.Transform.Position = savedPosition;
+                            worldEntity.Transform.Rotation = savedRotation;
+                        }
                     }
                 }
             }
         }
+
+        // A crashfish never strays far from its home: a saved position closer to the home's world position than to the home itself is a world one
+        static bool IsCrashSavedInWorldSpace(WorldEntity crash, WorldEntity home, NitroxVector3 savedPosition) =>
+            crash.TechType.Name == "Crash" && home.Transform != null &&
+            NitroxVector3.Distance(savedPosition, home.Transform.Position) < NitroxVector3.Distance(savedPosition, NitroxVector3.Zero);
 
         void GlobalRootDataPostProcessing(GlobalRootData globalRootData)
         {

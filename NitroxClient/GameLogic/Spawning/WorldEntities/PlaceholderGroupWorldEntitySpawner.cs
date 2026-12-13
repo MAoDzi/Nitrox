@@ -135,11 +135,7 @@ internal sealed class PlaceholderGroupWorldEntitySpawner : IWorldEntitySpawner
         {
             yield break;
         }
-        GameObject spawnedObject = worldEntityResult.value.Value;
-
-        spawnedObject.transform.localPosition = worldEntity.Transform.LocalPosition.ToUnity();
-        spawnedObject.transform.localRotation = worldEntity.Transform.LocalRotation.ToUnity();
-        spawnedObject.transform.localScale = worldEntity.Transform.LocalScale.ToUnity();
+        ApplyChildTransform(worldEntity, worldEntityResult.value.Value, parent);
     }
 
     private bool SpawnWorldEntityChildSync(WorldEntity worldEntity, EntityCell cellRoot, GameObject parent, TaskResult<Optional<GameObject>> worldEntityResult, out IEnumerator asyncInstructions)
@@ -153,12 +149,24 @@ internal sealed class PlaceholderGroupWorldEntitySpawner : IWorldEntitySpawner
             asyncInstructions = SpawnWorldEntityChildAsync(worldEntity, cellRoot, parent, worldEntityResult);
             return false;
         }
-        GameObject spawnedObject = worldEntityResult.value.Value;
-
-        spawnedObject.transform.localPosition = worldEntity.Transform.LocalPosition.ToUnity();
-        spawnedObject.transform.localRotation = worldEntity.Transform.LocalRotation.ToUnity();
-        spawnedObject.transform.localScale = worldEntity.Transform.LocalScale.ToUnity();
+        ApplyChildTransform(worldEntity, worldEntityResult.value.Value, parent);
         asyncInstructions = null;
         return true;
+    }
+
+    /// <summary>
+    ///     Places a child relative to the parent it was spawned under. A spawner that moved its object elsewhere (a crashfish made transient
+    ///     like the game does) has placed it itself: its local transform is relative to another parent now.
+    /// </summary>
+    private static void ApplyChildTransform(WorldEntity worldEntity, GameObject spawnedObject, GameObject parent)
+    {
+        Transform spawnedTransform = spawnedObject.transform;
+        if (parent && spawnedTransform.parent != parent.transform)
+        {
+            return;
+        }
+        spawnedTransform.localPosition = worldEntity.Transform.LocalPosition.ToUnity();
+        spawnedTransform.localRotation = worldEntity.Transform.LocalRotation.ToUnity();
+        spawnedTransform.localScale = worldEntity.Transform.LocalScale.ToUnity();
     }
 }

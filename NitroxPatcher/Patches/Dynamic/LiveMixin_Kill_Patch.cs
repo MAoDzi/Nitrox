@@ -13,7 +13,8 @@ public sealed partial class LiveMixin_Kill_Patch : NitroxPatch, IDynamicPatch
 
     public static void Postfix(LiveMixin __instance)
     {
-        if (!Multiplayer.Main || !Multiplayer.Main.InitialSyncCompleted)
+        // A copy replaying its owner's detonation dies with it: the owner broadcast that death already
+        if (!Multiplayer.Main || !Multiplayer.Main.InitialSyncCompleted || CrashfishSync.ReplayingDetonation)
         {
             return;
         }
