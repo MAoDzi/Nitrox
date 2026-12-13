@@ -19,6 +19,7 @@ sealed class CellVisibilityChangedProcessor(EntitySimulation entitySimulation, W
 
         List<Entity> totalEntities = [];
         List<SimulatedEntity> totalSimulationChanges = [];
+        List<NitroxId> droppedSimulations = [];
 
         foreach (AbsoluteEntityCell addedCell in packet.Added)
         {
@@ -32,13 +33,19 @@ sealed class CellVisibilityChangedProcessor(EntitySimulation entitySimulation, W
 
         foreach (AbsoluteEntityCell removedCell in packet.Removed)
         {
-            entitySimulation.FillWithRemovedCells(context.Sender, removedCell, totalSimulationChanges);
+            entitySimulation.FillWithRemovedCells(context.Sender, removedCell, totalSimulationChanges, droppedSimulations);
         }
 
         // Simulation update must be broadcasted before the entities are spawned
         if (totalSimulationChanges.Count > 0)
         {
             entitySimulation.BroadcastSimulationChanges(new(totalSimulationChanges));
+        }
+
+        // Nobody took these over: same message as when an out-of-cell entity is unseen (see PlayerUnseeOutOfCellEntityProcessor)
+        foreach (NitroxId droppedId in droppedSimulations)
+        {
+            await context.SendToAllAsync(new DropSimulationOwnership(droppedId));
         }
 
         // We send this data whether it's empty because the client needs to know about it (see Terrain)

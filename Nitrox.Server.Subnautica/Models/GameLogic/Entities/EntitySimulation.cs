@@ -40,9 +40,13 @@ internal sealed class EntitySimulation : ISessionCleaner
         }
     }
 
-    public void FillWithRemovedCells(Player player, AbsoluteEntityCell removedCell, List<SimulatedEntity> ownershipChanges)
+    /// <summary>
+    ///     Revokes the player's locks on entities of a cell it no longer sees and hands them to another player who sees them.
+    ///     Entities that nobody else takes over go to <paramref name="droppedIds" />: clients must be told, else the former owner keeps a lock the server no longer knows.
+    /// </summary>
+    public void FillWithRemovedCells(Player player, AbsoluteEntityCell removedCell, List<SimulatedEntity> ownershipChanges, List<NitroxId> droppedIds)
     {
-        AssignEntitiesToOtherPlayers(player.SessionId, GetEntitiesToRevoke(player, removedCell), ownershipChanges);
+        AssignEntitiesToOtherPlayers(player.SessionId, GetEntitiesToRevoke(player, removedCell), ownershipChanges, droppedIds);
         return;
 
         IEnumerable<WorldEntity> GetEntitiesOfCell(AbsoluteEntityCell cell)
@@ -209,7 +213,7 @@ internal sealed class EntitySimulation : ISessionCleaner
         return ownershipChanges;
     }
 
-    private void AssignEntitiesToOtherPlayers(SessionId oldSessionId, IEnumerable<Entity> entities, List<SimulatedEntity> ownershipChanges)
+    private void AssignEntitiesToOtherPlayers(SessionId oldSessionId, IEnumerable<Entity> entities, List<SimulatedEntity> ownershipChanges, List<NitroxId>? unassignedIds = null)
     {
         List<Player> otherPlayers = playerManager.GetConnectedPlayersExcept(oldSessionId);
         foreach (Entity entity in entities)
@@ -217,6 +221,10 @@ internal sealed class EntitySimulation : ISessionCleaner
             if (TryAssignEntityToPlayers(otherPlayers, entity, out SimulatedEntity simulatedEntity))
             {
                 ownershipChanges.Add(simulatedEntity);
+            }
+            else
+            {
+                unassignedIds?.Add(entity.Id);
             }
         }
     }
