@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using NitroxClient.GameLogic;
 using NitroxClient.Communication.Abstract;
 using NitroxClient.GameLogic.Bases;
 using NitroxClient.GameLogic.Spawning.Bases;
@@ -132,6 +133,10 @@ public sealed partial class Constructable_Construct_Patch : NitroxPatch, IDynami
 
         // If a module was spawned we need to transfer the ghost id to it for further recognition
         BuildUtils.TryTransferIdFromGhostToModule(baseGhost, entityId, constructableBase, out GameObject moduleObject);
+        if (moduleObject && moduleObject.TryGetComponent(out MapRoomFunctionality builtMapRoom))
+        {
+            MapRoomDrones.MarkBuiltLocally(builtMapRoom);
+        }
 
         // Have a delay for baseGhost to be actually destroyed
         yield return null;

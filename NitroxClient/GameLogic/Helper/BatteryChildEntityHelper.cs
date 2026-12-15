@@ -21,7 +21,9 @@ public static class BatteryChildEntityHelper
 
     public static void TryPopulateInstalledBattery(GameObject gameObject, List<Entity> toPopulate, NitroxId parentId)
     {
-        if (gameObject.TryGetComponent(out EnergyMixin energyMixin))
+        // An object that already has its battery keeps it (it is described with the object's children): a new one used to be added
+        // each time the object was picked up
+        if (gameObject.TryGetComponent(out EnergyMixin energyMixin) && !energyMixin.batterySlot?.storedItem?.item)
         {
             PopulateInstalledBattery(energyMixin, toPopulate, parentId);
         }

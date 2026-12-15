@@ -72,7 +72,8 @@ internal static class SimulationWhitelist
         TechType.Peeper.ToDto(),
         TechType.Jumper.ToDto(),
         TechType.Constructor.ToDto(),
-        TechType.PipeSurfaceFloater.ToDto()
+        TechType.PipeSurfaceFloater.ToDto(),
+        TechType.MapRoomCamera.ToDto()
     ];
 
     /// <summary>

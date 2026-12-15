@@ -1,0 +1,33 @@
+﻿Nitrox 1.9 coop - version compilée par Alexis, pour Windows
+Version : V1.9.0.0 (__VERSION__). Alexis doit voir exactement le même numéro en haut de son lanceur.
+
+INSTALLATION
+1. Dézippe ce dossier où tu veux (par exemple dans Documents). Ne lance rien depuis le zip.
+2. Lance Nitrox.Launcher.exe.
+   - Si Windows affiche « Windows a protégé votre ordinateur » : clique « Informations complémentaires »,
+     puis « Exécuter quand même ». Ce programme n'est pas signé, d'où l'avertissement.
+   - Si le pare-feu Windows demande l'accès au réseau : autorise-le.
+3. Le lanceur trouve normalement Subnautica tout seul. Sinon, indique le dossier du jeu dans Options.
+   Rien d'autre à installer : tout est dans ce dossier.
+
+REJOINDRE LA PARTIE
+4. Dans le lanceur, clique PLAY (MULTIPLAYER). Subnautica démarre avec Nitrox.
+5. Au menu principal du jeu : Multijoueur > Ajouter un serveur.
+   Nom : ce que tu veux. Hôte : l'adresse IP qu'Alexis t'envoie. Port : 11000.
+6. Clique sur le serveur, puis Rejoindre, et choisis ton nom de joueur (sans espace).
+
+REVENIR AU JEU NORMAL
+Dans le lanceur, clique SINGLEPLAYER : Subnautica redémarre sans Nitrox.
+(Vérifier les fichiers du jeu dans Steam enlève aussi Nitrox.)
+
+METTRE À JOUR
+Alexis t'enverra un petit zip de mise à jour. Dézippe-le, double-clique sur « Mettre a jour Nitrox.bat »
+(Nitrox et Subnautica fermés) : il retrouve ce dossier et remplace les fichiers modifiés.
+
+EN CAS DE BUG
+Les journaux sont dans %APPDATA%\Nitrox\logs (colle ce chemin dans la barre d'adresse de l'Explorateur).
+- Envoie à Alexis le fichier game-... du jour.
+- Quand Alexis tape /snapshot dans le chat, ton jeu écrit aussi un fichier snapshot-...-client-<ton nom>-....tsv :
+  envoie-le avec.
+- Ces fichiers contiennent ce que ton jeu fait pendant la partie (positions, objets, chat), et rien d'autre de
+  ton ordinateur.

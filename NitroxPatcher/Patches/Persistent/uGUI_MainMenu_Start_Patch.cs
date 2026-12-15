@@ -47,8 +47,10 @@ public sealed partial class uGUI_MainMenu_Start_Patch : NitroxPatch, IPersistent
             if (args[i].Equals("--instantlaunch", StringComparison.OrdinalIgnoreCase) && args.Length > i + 1)
             {
                 playerName = args[i + 1];
-                Log.Info($"Detected instant launch, connecting to {IPAddress.Loopback}:{SubnauticaServerConstants.DEFAULT_PORT} as {playerName}");
-                _ = JoinServerBackend.StartDetachedMultiplayerClientAsync(IPAddress.Loopback, SubnauticaServerConstants.DEFAULT_PORT, SessionConnectionStateChangedHandler);
+                // Test clients can join a test server running next to the real one
+                int port = int.TryParse(Environment.GetEnvironmentVariable("NITROX_INSTANT_LAUNCH_PORT"), out int testPort) ? testPort : SubnauticaServerConstants.DEFAULT_PORT;
+                Log.Info($"Detected instant launch, connecting to {IPAddress.Loopback}:{port} as {playerName}");
+                _ = JoinServerBackend.StartDetachedMultiplayerClientAsync(IPAddress.Loopback, port, SessionConnectionStateChangedHandler);
             }
         }
 #endif

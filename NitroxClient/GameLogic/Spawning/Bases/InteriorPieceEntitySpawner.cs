@@ -174,9 +174,37 @@ public class InteriorPieceEntitySpawner : EntitySpawner<InteriorPieceEntity>
         MapRoomFunctionality mapRoomFunctionality = @base.GetMapRoomFunctionalityForCell(mapRoomEntity.Cell.ToUnity());
         if (!mapRoomFunctionality)
         {
-            Log.Error($"Couldn't find MapRoomFunctionality in base for cell {mapRoomEntity.Cell}");
-            yield break;
+            // The saved cell can be outdated (it was once never updated again when the scanner room lost its id this way): take the
+            // nearest scanner room of the base that hasn't been given an id yet. Its next base update will save its real cell.
+            mapRoomFunctionality = FindUnclaimedMapRoom(@base, mapRoomEntity.Cell.ToUnity());
+            if (!mapRoomFunctionality)
+            {
+                Log.Error($"Couldn't find MapRoomFunctionality in base for cell {mapRoomEntity.Cell}");
+                yield break;
+            }
+            Log.Warn($"Scanner room {mapRoomEntity.Id} wasn't at its saved cell {mapRoomEntity.Cell}, restored the one at {@base.NormalizeCell(@base.WorldToGrid(mapRoomFunctionality.transform.position))}");
         }
         NitroxEntity.SetNewId(mapRoomFunctionality.gameObject, mapRoomEntity.Id);
+    }
+
+    private static MapRoomFunctionality FindUnclaimedMapRoom(Base @base, Int3 savedCell)
+    {
+        MapRoomFunctionality nearest = null;
+        int nearestDistance = int.MaxValue;
+        foreach (MapRoomFunctionality mapRoom in @base.GetComponentsInChildren<MapRoomFunctionality>())
+        {
+            if (mapRoom.GetComponent<NitroxEntity>())
+            {
+                continue;
+            }
+            Int3 offset = @base.NormalizeCell(@base.WorldToGrid(mapRoom.transform.position)) - savedCell;
+            int distance = Mathf.Abs(offset.x) + Mathf.Abs(offset.y) + Mathf.Abs(offset.z);
+            if (distance < nearestDistance)
+            {
+                nearest = mapRoom;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
     }
 }

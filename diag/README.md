@@ -109,3 +109,28 @@ copies suivent la prédiction et effacent l'écart restant en 0,3 s.
    directement du monde dans un casier : le serveur notait l'objet du casier mais gardait l'ancien dans sa carte du monde, qui
    le renvoyait à chaque chargement de la zone. Un objet du monde qui revient sous une autre forme quitte maintenant sa case
    (`EntitySpawnedByClientProcessor`, test `EntitySpawnedByClientProcessorTest`).
+9. Drones de la salle de scanner, introuvables par l'écran (« aucune caméra mobile trouvée ») :
+   - l'écran ne cherche les drones qu'à l'entrée dans la base ; un joueur qui se connecte dans la base y arrive avant eux. Il
+     cherche maintenant aussi quand on le regarde (`MapRoomScreen_OnHandHover_Patch`) ;
+   - chaque joueur recréait à chaque connexion les deux drones accrochés d'une salle neuve, sans batterie (Nitrox bloque les
+     batteries que le jeu ajoute seul) et visibles de lui seul. Seul le joueur qui construit la salle les reçoit maintenant,
+     avec batterie, partagés (`MapRoomCameraDocking_Start_Patch`, `MapRoomDrones`) ;
+   - piloter un drone le réserve comme un véhicule (verrou exclusif), ses déplacements sont transmis, et un autre joueur se
+     voit refuser le même drone (`MapRoomScreen_OnHandClick_Patch`, `MapRoomScreen_CycleCamera_Patch`,
+     `MapRoomCamera_FreeCamera_Patch`, `MapRoomCamera` ajouté aux objets qui bougent côté serveur) ;
+   - la salle de scanner n'était plus retrouvée au chargement : sa case enregistrée datait d'avant un agrandissement de la
+     base (1,0,3 au lieu de 10,0,7). La salle la plus proche sans identifiant est reprise (`InteriorPieceEntitySpawner`).
+   Test : `NITROX_DRONE_TEST=pilot` / `watch` sur deux clients (`MapRoomDroneTest`).
+10. Un objet à batterie posé dans le monde (drone, outil) enregistrait sa batterie comme une pièce de son modèle : introuvable
+    au chargement suivant, l'objet revenait sans batterie (« Unable to find prefab for … Battery »). Elle est maintenant
+    décrite comme batterie installée, et les anciennes sauvegardes sont réparées au chargement (`Items.GetPrefabChildren`,
+    `PrefabChildEntitySpawner`). Le ramasser ne lui ajoute plus non plus une batterie neuve (`BatteryChildEntityHelper`).
+
+## Mettre à jour le copain sous Windows
+Après un commit et une compilation `win-x64` en Release :
+`diag/windows-update/make-windows-zips.sh <zip complet que le copain a installé>`. Le script fabrique dans `dist/` le zip
+complet et un zip de mise à jour qui ne contient que les fichiers modifiés, avec « Mettre a jour Nitrox.bat » : il retrouve
+le dossier Nitrox, vérifie la version installée, copie les fichiers et supprime les anciens journaux réseau.
+
+Pour tester un serveur à côté du vrai : `NITROX_INSTANT_LAUNCH_PORT=<port>` fait rejoindre ce port aux joueurs de test
+lancés avec `--instantlaunch` (sauvegarde de test avec un autre `ServerPort`, `PortForward=False` et `LanDiscovery=False`).

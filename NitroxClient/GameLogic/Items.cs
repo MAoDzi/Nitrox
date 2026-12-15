@@ -92,7 +92,11 @@ public class Items
     /// <summary>
     /// Tracks the object (as dropped) and notifies the server to spawn the item for other players.
     /// </summary>
-    public void Dropped(GameObject gameObject, TechType? techType = null)
+    /// <param name="withDefaultBattery">
+    ///     Give it its default battery first: the game spawns those itself for a new item, but Nitrox disables that to tag them
+    ///     (see <see cref="BatteryChildEntityHelper"/>).
+    /// </param>
+    public void Dropped(GameObject gameObject, TechType? techType = null, bool withDefaultBattery = false)
     {
         techType ??= CraftData.GetTechType(gameObject);
         // there is a theoretical possibility of a stray remote tracking packet that re-adds the monobehavior, this is purely a safety call.
@@ -117,6 +121,10 @@ public class Items
 
         WorldEntity droppedItem;
         List<Entity> childrenEntities = GetPrefabChildren(gameObject, id, entityMetadataManager).ToList();
+        if (withDefaultBattery)
+        {
+            BatteryChildEntityHelper.TryPopulateInstalledBattery(gameObject, childrenEntities, id);
+        }
 
         // If the item is dropped in a WaterPark we need to handle it differently
         NitroxId parentId = null;
@@ -207,8 +215,24 @@ public class Items
     // example would be recording a Battery PrefabChild inside of a Flashlight WorldEntity.
     public static IEnumerable<Entity> GetPrefabChildren(GameObject gameObject, NitroxId parentId, EntityMetadataManager entityMetadataManager)
     {
+        // A battery in one of the object's EnergyMixins isn't part of its prefab: the game spawns it (Nitrox does, see BatteryChildEntityHelper).
+        // Described as a prefab child, it couldn't be found when the object was spawned again, which came back without a battery.
+        HashSet<GameObject> installedBatteries = [];
+        EnergyMixin[] energyMixins = gameObject.GetAllComponentsInChildren<EnergyMixin>();
+        for (int componentIndex = 0; componentIndex < energyMixins.Length; componentIndex++)
+        {
+            Pickupable battery = energyMixins[componentIndex].batterySlot?.storedItem?.item;
+            if (!battery)
+            {
+                continue;
+            }
+            installedBatteries.Add(battery.gameObject);
+            NitroxId batteryId = NitroxEntity.GetIdOrGenerateNew(battery.gameObject);
+            yield return new InstalledBatteryEntity(componentIndex, batteryId, battery.GetTechType().ToDto(), entityMetadataManager.Extract(battery.gameObject).OrNull(), parentId, []);
+        }
+
         foreach (IGrouping<string, PrefabIdentifier> prefabGroup in gameObject.GetAllComponentsInChildren<PrefabIdentifier>()
-                                                                              .Where(prefab => prefab.gameObject != gameObject)
+                                                                              .Where(prefab => prefab.gameObject != gameObject && !installedBatteries.Contains(prefab.gameObject))
                                                                               .GroupBy(prefab => prefab.classId))
         {
             int indexInGroup = 0;

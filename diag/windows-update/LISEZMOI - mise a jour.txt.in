@@ -1,0 +1,12 @@
+Mise à jour de Nitrox coop : __FROM__ -> __TO__
+
+1. Ferme Nitrox et Subnautica.
+2. Dézippe ce zip où tu veux (pas besoin de le mettre dans le dossier Nitrox).
+3. Double-clique sur « Mettre a jour Nitrox.bat ».
+   - Si Windows affiche un avertissement de sécurité : « Exécuter » ou « Informations complémentaires » puis
+     « Exécuter quand même ». Le fichier n'est pas signé, d'où l'avertissement.
+   - Il retrouve ton dossier Nitrox tout seul ; sinon il te demande de le choisir.
+4. Relance Nitrox.Launcher.exe : le haut du lanceur doit afficher __TO__, comme chez Alexis.
+
+La mise à jour supprime aussi les anciens journaux réseau de %APPDATA%\Nitrox\logs (packets-...tsv),
+qui pouvaient peser plusieurs gigaoctets. Le dossier de la mise à jour peut être supprimé ensuite.
