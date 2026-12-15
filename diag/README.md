@@ -3,10 +3,12 @@
 Outils ajoutés pour comprendre les bugs de synchronisation. Rien de tout ça n'existe dans Nitrox officiel.
 
 ## Journal des échanges
-Chaque jeu et chaque serveur écrivent tous les paquets envoyés et reçus dans le dossier des journaux Nitrox :
+Désactivé par défaut : une soirée de jeu en écrivait plusieurs gigaoctets (2,5 Go pour le serveur, 600 Mo par joueur). Pour
+l'activer, lancer le jeu ou le serveur avec la variable d'environnement `NITROX_PACKET_TRACE=1` ; `second-client.sh` l'active
+pour le jeu qu'il lance. Une fois activé, chaque jeu et chaque serveur écrivent tous les paquets envoyés et reçus dans le dossier
+des journaux Nitrox :
 `packets-client-…tsv` et `packets-server-…tsv`, une ligne par paquet (heure, sens, joueur, type, taille, contenu résumé).
 Les changements de contrôle des créatures (`SimulationOwnershipChange`) y sont détaillés créature par créature.
-Pour le désactiver : variable d'environnement `NITROX_PACKET_TRACE=0`.
 
 Dossier des journaux :
 - Mac : `~/Library/Application Support/Nitrox/logs`
@@ -103,3 +105,7 @@ copies suivent la prédiction et effacent l'écart restant en 0,3 s.
 7. Une plante chargée avant sa Crashfish la croyait morte et en faisait pousser une deuxième 20 minutes plus tard (6 plantes
    en double dans la sauvegarde de test). La repousse en attente est maintenant annulée dès que sa Crashfish arrive, et une
    plante qui a déjà la sienne n'en fait plus pousser. Vérifié en avançant l'heure de 30 minutes : aucun nouveau doublon.
+8. Un morceau de cuivre réapparaissait sans fin sur le sol de la base (ramassé 19 fois en une soirée). Il avait été rangé
+   directement du monde dans un casier : le serveur notait l'objet du casier mais gardait l'ancien dans sa carte du monde, qui
+   le renvoyait à chaque chargement de la zone. Un objet du monde qui revient sous une autre forme quitte maintenant sa case
+   (`EntitySpawnedByClientProcessor`, test `EntitySpawnedByClientProcessorTest`).

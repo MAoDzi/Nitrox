@@ -50,7 +50,7 @@ restore_settings() {
 trap restore_settings EXIT
 
 echo "Lancement d'un Subnautica supplémentaire avec Nitrox (journal Unity : $UNITY_LOG)"
-NITROX_LAUNCHER_PATH="$LAUNCHER_DIR" NITROX_HOST_HOME="$HOME" SteamAppId=264710 SteamGameId=264710 \
+NITROX_PACKET_TRACE="${NITROX_PACKET_TRACE:-1}" NITROX_LAUNCHER_PATH="$LAUNCHER_DIR" NITROX_HOST_HOME="$HOME" SteamAppId=264710 SteamGameId=264710 \
     "$GAME_APP/Contents/MacOS/Subnautica" \
     --nitrox "$LAUNCHER_DIR" --nitrox-host-home "$HOME" -vrmode none \
     -screen-fullscreen 0 -screen-width 1280 -screen-height 720 \

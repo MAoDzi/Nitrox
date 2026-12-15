@@ -12,11 +12,12 @@ namespace Nitrox.Model.Networking;
 /// <summary>
 ///     Diagnostic trace of every packet sent and received, one tab-separated file per process in the Nitrox logs folder
 ///     (<c>packets-&lt;side&gt;-&lt;start time&gt;-&lt;pid&gt;.tsv</c>). Lines are written by a background thread so the game
-///     and server loops only pay for formatting. Set the environment variable <c>NITROX_PACKET_TRACE=0</c> to disable it.
+///     and server loops only pay for formatting. Off unless the environment variable <c>NITROX_PACKET_TRACE=1</c> is set: a play session
+///     writes gigabytes.
 /// </summary>
 public static class PacketTrace
 {
-    public const string DISABLE_ENV_VAR = "NITROX_PACKET_TRACE";
+    public const string ENABLE_ENV_VAR = "NITROX_PACKET_TRACE";
     private const int MAX_SUMMARY_LENGTH = 16_000;
     private const int MAX_QUEUED_LINES = 200_000;
 
@@ -35,7 +36,7 @@ public static class PacketTrace
         {
             return;
         }
-        if (Environment.GetEnvironmentVariable(DISABLE_ENV_VAR) == "0")
+        if (Environment.GetEnvironmentVariable(ENABLE_ENV_VAR) != "1")
         {
             return;
         }
