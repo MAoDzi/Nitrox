@@ -86,8 +86,19 @@ public static class NatHelper
             {
                 return ExceptionToCode(ex);
             }
+            catch (Exception)
+            {
+                // Router can't be reached
+                return ResultCodes.UNKNOWN_ERROR;
+            }
         }, CreateMapping(port, port, protocol, description), ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    ///     Forgets the routers found so far so that the next call searches for them again. A router can have another UPnP address after a
+    ///     restart, the one found before it doesn't answer anymore then.
+    /// </summary>
+    public static void ForgetDevices() => MonoNatHelper.ForgetDevices();
 
     private static ResultCodes ExceptionToCode(MappingException exception) => exception.ErrorCode switch
     {
@@ -99,9 +110,10 @@ public static class NatHelper
 
     public enum ResultCodes
     {
+        // Default value, which is the result when no router was found
+        UNKNOWN_ERROR,
         SUCCESS,
-        CONFLICT_IN_MAPPING_ENTRY,
-        UNKNOWN_ERROR
+        CONFLICT_IN_MAPPING_ENTRY
     }
 
     private static class MonoNatHelper
@@ -124,6 +136,19 @@ public static class NatHelper
                 }
 
                 return discoverTaskCache = DiscoveryUncachedAsync(60000, 5000);
+            }
+        }
+
+        public static void ForgetDevices()
+        {
+            lock (discoverTaskLocker)
+            {
+                // A discovery still running is finding the current devices
+                if (discoverTaskCache is { IsCompleted: true })
+                {
+                    discoverTaskCache = null;
+                    discoveredDevices.Clear();
+                }
             }
         }
 
