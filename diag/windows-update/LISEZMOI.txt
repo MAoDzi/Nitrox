@@ -2,6 +2,9 @@
 Version : V1.9.0.0 (__VERSION__). Alexis doit voir exactement le même numéro en haut de son lanceur.
 
 INSTALLATION
+Le plus simple : double-clique sur « Installer Nitrox coop.bat » qu'Alexis t'envoie. Il télécharge la dernière
+version, remplace l'ancienne, crée un raccourci « Nitrox coop » sur le bureau et ouvre Nitrox. Relancé plus
+tard, il répare l'installation. Sinon, à la main :
 1. Dézippe ce dossier où tu veux (par exemple dans Documents). Ne lance rien depuis le zip.
 2. Lance Nitrox.Launcher.exe.
    - Si Windows affiche « Windows a protégé votre ordinateur » : clique « Informations complémentaires »,
@@ -21,8 +24,10 @@ Dans le lanceur, clique SINGLEPLAYER : Subnautica redémarre sans Nitrox.
 (Vérifier les fichiers du jeu dans Steam enlève aussi Nitrox.)
 
 METTRE À JOUR
-Alexis t'enverra un petit zip de mise à jour. Dézippe-le, double-clique sur « Mettre a jour Nitrox.bat »
-(Nitrox et Subnautica fermés) : il retrouve ce dossier et remplace les fichiers modifiés.
+Au démarrage, le lanceur regarde si Alexis a publié une nouvelle version. Si oui, il te la propose :
+réponds Oui (Subnautica fermé). Il télécharge la nouvelle version, remplace ses fichiers et se relance.
+Une copie de l'ancienne version reste dans la page Updates, rubrique Backups (Delete pour faire de la place).
+Si la mise à jour échoue, demande le zip complet à Alexis et dézippe-le à la place de ce dossier.
 
 EN CAS DE BUG
 Les journaux sont dans %APPDATA%\Nitrox\logs (colle ce chemin dans la barre d'adresse de l'Explorateur).
