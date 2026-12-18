@@ -13,6 +13,12 @@ internal sealed class VehicleOnPilotModeChangedProcessor(Vehicles vehicles, Play
 
     public Task Process(ClientProcessorContext context, VehicleOnPilotModeChanged packet)
     {
+        Multiplayer.RunAfterInitialSync(packet, () => ChangePilotMode(packet));
+        return Task.CompletedTask;
+    }
+
+    private void ChangePilotMode(VehicleOnPilotModeChanged packet)
+    {
         if (NitroxEntity.TryGetObjectFrom(packet.VehicleId, out GameObject gameObject))
         {
             // If the vehicle is docked, then we will manually set the piloting mode
@@ -21,11 +27,10 @@ internal sealed class VehicleOnPilotModeChangedProcessor(Vehicles vehicles, Play
             // before the animation completes on the remote player.)
             if (gameObject.TryGetComponent(out Vehicle vehicle) && vehicle.docked)
             {
-                return Task.CompletedTask;
+                return;
             }
 
             vehicles.SetOnPilotMode(gameObject, packet.SessionId, packet.IsPiloting);
         }
-        return Task.CompletedTask;
     }
 }

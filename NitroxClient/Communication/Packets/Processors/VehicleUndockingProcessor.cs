@@ -15,6 +15,12 @@ internal sealed class VehicleUndockingProcessor(Vehicles vehicles, PlayerManager
 
     public Task Process(ClientProcessorContext context, VehicleUndocking packet)
     {
+        Multiplayer.RunAfterInitialSync(packet, () => Undock(packet));
+        return Task.CompletedTask;
+    }
+
+    private void Undock(VehicleUndocking packet)
+    {
         GameObject vehicleGo = NitroxEntity.RequireObjectFrom(packet.VehicleId);
         GameObject vehicleDockingBayGo = NitroxEntity.RequireObjectFrom(packet.DockId);
 
@@ -32,7 +38,6 @@ internal sealed class VehicleUndockingProcessor(Vehicles vehicles, PlayerManager
                 FinishVehicleUndocking(packet, vehicle, vehicleDockingBay);
             }
         }
-        return Task.CompletedTask;
     }
 
     private static IEnumerator StartUndockingAnimation(VehicleDockingBay vehicleDockingBay)

@@ -24,6 +24,7 @@ internal sealed class InitialPlayerSyncProcessor(IEnumerable<IInitialSyncProcess
     public Task Process(ClientProcessorContext context, InitialPlayerSync packet)
     {
         this.packet = packet;
+        Multiplayer.Main.InitialSyncReceived = true;
 
         loadingMultiplayerWaitItem = WaitScreen.Add(Language.main.Get("Nitrox_SyncingWorld"));
         Log.InGame(Language.main.Get("Nitrox_SyncingWorld"));

@@ -14,6 +14,7 @@ using NitroxClient.MonoBehaviours.Discord;
 using NitroxClient.MonoBehaviours.Gui.InGame;
 using NitroxClient.MonoBehaviours.Gui.MainMenu.ServerJoin;
 using Nitrox.Model.Core;
+using Nitrox.Model.Packets;
 using Nitrox.Model.Packets.Core;
 using Nitrox.Model.Subnautica.Packets;
 using NitroxClient.Communication.Packets.Processors.Core;
@@ -36,6 +37,12 @@ namespace NitroxClient.MonoBehaviours
         private GameLogic.Terrain terrain;
 
         public bool InitialSyncCompleted { get; set; }
+
+        /// <summary>
+        ///     True from the moment the server's state was received, while <see cref="InitialSyncCompleted" /> is only true once it's loaded.
+        ///     Packets received in between are newer than the state being loaded, but their entities may not be spawned yet.
+        /// </summary>
+        public bool InitialSyncReceived { get; set; }
 
         /// <summary>
         ///     True if multiplayer is loaded and client is connected to a server.
@@ -97,6 +104,7 @@ namespace NitroxClient.MonoBehaviours
             if (Active)
             {
                 Main.InitialSyncCompleted = false;
+                Main.InitialSyncReceived = false;
                 Main.StartCoroutine(LoadAsync());
             }
             else
@@ -128,6 +136,36 @@ namespace NitroxClient.MonoBehaviours
 
             SetLoadingComplete();
             OnLoadingComplete?.Invoke();
+        }
+
+        /// <summary>
+        ///     Runs the action once the server's state is loaded, or right away if it already is. Use it for packets which are lost if their
+        ///     entity isn't spawned yet. Actions run in the order they were given.
+        /// </summary>
+        /// <remarks>
+        ///     Does nothing if the server's state wasn't received yet: it will already include the change.
+        /// </remarks>
+        public static void RunAfterInitialSync(Packet packet, Action action)
+        {
+            if (Main.InitialSyncCompleted)
+            {
+                action();
+            }
+            else if (Main.InitialSyncReceived)
+            {
+                Log.Info($"{packet} received while loading the server's state: applied once it is loaded");
+                Main.StartCoroutine(WaitAndRun());
+            }
+            else
+            {
+                Log.Info($"{packet} received before the server's state, which includes it");
+            }
+
+            IEnumerator WaitAndRun()
+            {
+                yield return new WaitUntil(() => Main.InitialSyncCompleted);
+                action();
+            }
         }
 
         public void ProcessPackets()

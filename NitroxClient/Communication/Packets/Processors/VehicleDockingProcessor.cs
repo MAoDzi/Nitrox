@@ -17,16 +17,25 @@ internal sealed class VehicleDockingProcessor(Vehicles vehicles) : IClientPacket
 
     public Task Process(ClientProcessorContext context, VehicleDocking packet)
     {
+        // The vehicle or the dock may not be spawned yet during the initial sync. If the docking was lost, the vehicle would stay a solid
+        // object stuck inside the cyclops for us, which throws the cyclops around as soon as we simulate it.
+        bool skipAnimation = !Multiplayer.Main.InitialSyncCompleted;
+        Multiplayer.RunAfterInitialSync(packet, () => StartDocking(packet, skipAnimation));
+        return Task.CompletedTask;
+    }
+
+    private void StartDocking(VehicleDocking packet, bool skipAnimation)
+    {
         if (!NitroxEntity.TryGetComponentFrom(packet.VehicleId, out Vehicle vehicle))
         {
             Log.Error($"[{nameof(VehicleDockingProcessor)}] could not find Vehicle component on {packet.VehicleId}");
-            return Task.CompletedTask;
+            return;
         }
 
         if (!NitroxEntity.TryGetComponentFrom(packet.DockId, out VehicleDockingBay dockingBay))
         {
             Log.Error($"[{nameof(VehicleDockingProcessor)}] could not find VehicleDockingBay component on {packet.DockId}");
-            return Task.CompletedTask;
+            return;
         }
 
         if (vehicle.TryGetComponent(out VehicleMovementReplicator vehicleMovementReplicator))
@@ -35,8 +44,15 @@ internal sealed class VehicleDockingProcessor(Vehicles vehicles) : IClientPacket
             Log.Debug($"[{nameof(VehicleDockingProcessor)}] Disabled VehicleMovementReplicator on {packet.VehicleId}");
         }
 
+        if (skipAnimation)
+        {
+            // It was docked a while ago, and an undocking may be waiting right behind
+            DockRemoteVehicle(dockingBay, vehicle);
+            vehicles.SetOnPilotMode(packet.VehicleId, packet.SessionId, false);
+            return;
+        }
+
         vehicle.StartCoroutine(DelayAnimationAndDisablePiloting(vehicle, vehicleMovementReplicator, dockingBay, packet.VehicleId, packet.SessionId));
-        return Task.CompletedTask;
     }
 
     private IEnumerator DelayAnimationAndDisablePiloting(Vehicle vehicle, VehicleMovementReplicator vehicleMovementReplicator, VehicleDockingBay vehicleDockingBay, NitroxId vehicleId, SessionId sessionId)
@@ -53,10 +69,7 @@ internal sealed class VehicleDockingProcessor(Vehicles vehicles) : IClientPacket
             yield return Yielders.WaitFor1Second;
         }
 
-        // DockVehicle sets the rigid body kinematic of the vehicle to true, we don't want that behaviour
-        // Therefore disable kinematic (again) to remove the bouncing behavior
         DockRemoteVehicle(vehicleDockingBay, vehicle);
-        vehicle.useRigidbody.isKinematic = false;
 
         yield return Yielders.WaitFor2Seconds;
         vehicles.SetOnPilotMode(vehicleId, sessionId, false);
@@ -79,5 +92,9 @@ internal sealed class VehicleDockingProcessor(Vehicles vehicles) : IClientPacket
         // If vehicle ownership changes then it'll still be fine because the verification will still be on the vehicle ownership.
         bay.CancelInvoke(nameof(VehicleDockingBay.RepairVehicle));
         bay.InvokeRepeating(nameof(VehicleDockingBay.RepairVehicle), 0.0f, 5f);
+
+        // DockVehicle sets the rigid body kinematic of the vehicle to true, we don't want that behaviour
+        // Therefore disable kinematic (again) to remove the bouncing behavior
+        vehicle.useRigidbody.isKinematic = false;
     }
 }

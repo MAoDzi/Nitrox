@@ -13,6 +13,12 @@ internal sealed class SubRootChangedProcessor(PlayerManager remotePlayerManager)
 
     public Task Process(ClientProcessorContext context, SubRootChanged packet)
     {
+        Multiplayer.RunAfterInitialSync(packet, () => ChangeSubRoot(packet));
+        return Task.CompletedTask;
+    }
+
+    private void ChangeSubRoot(SubRootChanged packet)
+    {
         Optional<RemotePlayer> remotePlayer = remotePlayerManager.Find(packet.SessionId);
 
         if (remotePlayer.HasValue)
@@ -27,6 +33,5 @@ internal sealed class SubRootChangedProcessor(PlayerManager remotePlayerManager)
 
             remotePlayer.Value.SetSubRoot(subRoot);
         }
-        return Task.CompletedTask;
     }
 }
