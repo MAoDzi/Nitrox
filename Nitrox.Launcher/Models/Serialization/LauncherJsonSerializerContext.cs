@@ -17,6 +17,7 @@ namespace Nitrox.Launcher.Models.Serialization;
 [JsonSerializable(typeof(NitroxBlogService.BlogPost[]))]
 [JsonSerializable(typeof(NitroxWebsiteApiService.ChangeLog[]))]
 [JsonSerializable(typeof(NitroxWebsiteApiService.NitroxRelease))]
+[JsonSerializable(typeof(CoopRelease))]
 internal sealed partial class LauncherJsonSerializerContext : JsonSerializerContext
 {
 

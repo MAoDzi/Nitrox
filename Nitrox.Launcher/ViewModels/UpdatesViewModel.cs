@@ -14,6 +14,7 @@ using Nitrox.Launcher.Models.Design;
 using Nitrox.Launcher.Models.Services;
 using Nitrox.Launcher.Models.Utils;
 using Nitrox.Launcher.ViewModels.Abstract;
+using Nitrox.Model;
 using Nitrox.Model.Constants;
 using Nitrox.Model.Core;
 using Nitrox.Model.Helper;
@@ -22,14 +23,16 @@ using Nitrox.Model.Platforms.OS.Shared;
 
 namespace Nitrox.Launcher.ViewModels;
 
-internal partial class UpdatesViewModel(NitroxWebsiteApiService nitroxWebsiteApi, DialogService dialogService, ServerService serverService, Func<Window> mainWindowProvider, BackupService backupService) : RoutableViewModelBase
+internal partial class UpdatesViewModel(NitroxWebsiteApiService nitroxWebsiteApi, CoopUpdateService coopUpdateService, DialogService dialogService, ServerService serverService, Func<Window> mainWindowProvider, BackupService backupService) : RoutableViewModelBase
 {
+    private readonly CoopUpdateService coopUpdateService = coopUpdateService;
     private readonly DialogService dialogService = dialogService;
     private readonly ServerService serverService = serverService;
     private readonly Func<Window> mainWindowProvider = mainWindowProvider;
     private readonly NitroxWebsiteApiService nitroxWebsiteApi = nitroxWebsiteApi;
     private readonly BackupService backupService = backupService;
     private CancellationTokenSource? downloadCts;
+    private CoopRelease? coopRelease;
 
     [ObservableProperty]
     public partial double DownloadProgress { get; set; }
@@ -54,31 +57,33 @@ internal partial class UpdatesViewModel(NitroxWebsiteApiService nitroxWebsiteApi
 
     [ObservableProperty]
     public partial string? Version { get; set; }
+    /// <remarks>
+    ///     coop-build: compares with the releases of the coop fork, never with the official version, which would replace the coop build.
+    /// </remarks>
     public async Task<bool> IsNitroxUpdateAvailableAsync()
     {
         try
         {
-            Version currentVersion = NitroxEnvironment.Version;
-            Version latestVersion = (await nitroxWebsiteApi.GetNitroxLatestVersionAsync())?.Version ?? new Version(0, 0);
-
-            NewUpdateAvailable = latestVersion > currentVersion;
+            coopRelease = await coopUpdateService.GetLatestReleaseAsync();
+            NewUpdateAvailable = CoopUpdateService.IsNewerThanThisBuild(coopRelease) && CoopUpdateService.GetDownloadForThisMachine(coopRelease) != null;
             if (NewUpdateAvailable)
             {
-                string versionMessage = $"A new version of the mod ({latestVersion}) is available.";
-                Log.Info(versionMessage);
-                LauncherNotifier.Warning(versionMessage);
+                Log.Info($"Coop update available: {coopRelease.Title} ({coopRelease.Commit})");
+                LauncherNotifier.Warning($"Nouvelle version de Nitrox coop disponible : {coopRelease.Title}");
             }
-            Version = currentVersion.ToString();
-            OfficialVersion = latestVersion.ToString();
-            UsingOfficialVersion = NitroxEnvironment.IsReleaseMode && latestVersion >= currentVersion;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn($"Could not check for coop updates: {ex.Message}");
+            coopRelease = null;
             NewUpdateAvailable = false;
-            UsingOfficialVersion = NitroxEnvironment.IsReleaseMode;
         }
 
-        return NewUpdateAvailable || !UsingOfficialVersion;
+        Version = $"{NitroxEnvironment.Version} coop {NitroxEnvironment.GitShortHash} ({NitroxEnvironment.BuildDate.LocalDateTime:g})";
+        OfficialVersion = coopRelease?.Title ?? "-";
+        // The page then says "no update" or "new update" instead of "unofficial version"
+        UsingOfficialVersion = true;
+        return NewUpdateAvailable;
     }
 
     internal override async Task ViewContentLoadAsync(CancellationToken cancellationToken = default)
@@ -141,10 +146,11 @@ internal partial class UpdatesViewModel(NitroxWebsiteApiService nitroxWebsiteApi
                              if exist "{destinationPath}\runtimes" rmdir /S /Q "{destinationPath}\runtimes" 2>nul
                              if exist "{destinationPath}\Resources" rmdir /S /Q "{destinationPath}\Resources" 2>nul
                              echo Installing update...
-                             xcopy /E /Y /I "{sourcePath}\*" "{destinationPath}\"
+                             xcopy /E /Y /I "{sourcePath}\*" "{destinationPath}\" > "{tempDir}\update.log" 2>&1
                              if errorlevel 1 (
-                                 echo Update failed! Press any key to exit...
-                                 pause >nul
+                                 echo. >> "{tempDir}\update.log"
+                                 echo La mise a jour de Nitrox a echoue. Une copie de l'ancienne version est dans {BackupService.BackupsDirectory} >> "{tempDir}\update.log"
+                                 start "" notepad "{tempDir}\update.log"
                                  exit /b 1
                              )
                              echo Starting Nitrox Launcher...
@@ -191,23 +197,27 @@ internal partial class UpdatesViewModel(NitroxWebsiteApiService nitroxWebsiteApi
     [RelayCommand(CanExecute = nameof(CanDownloadUpdate), AllowConcurrentExecutions = false)]
     private async Task DownloadUpdate()
     {
-        if (await nitroxWebsiteApi.GetNitroxLatestVersionAsync() is not { CurrentPlatformInfo: {} downloadInfo } latestRelease)
+        if (coopRelease is not { } release || CoopUpdateService.GetDownloadForThisMachine(release) is not { } download)
         {
-            LauncherNotifier.Error("No update information available for your platform. Please refresh and try again.");
+            LauncherNotifier.Error("Aucune mise à jour coop disponible pour cet ordinateur.");
+            return;
+        }
+        // The game loads Nitrox from this folder: its files can't be replaced while it runs
+        if (ProcessEx.ProcessExists(GameInfo.Subnautica.ExeName))
+        {
+            await dialogService.ShowAsync<DialogBoxViewModel>(model =>
+            {
+                model.Title = "Ferme Subnautica d'abord";
+                model.Description = "Nitrox ne peut pas se mettre à jour pendant que Subnautica est ouvert. Ferme le jeu, puis relance la mise à jour depuis la page Updates.";
+                model.ButtonOptions = ButtonOptions.Ok;
+            });
             return;
         }
         DialogBoxViewModel confirmResult = await dialogService.ShowAsync<DialogBoxViewModel>(model =>
         {
-            model.Title = $"Download and install Nitrox {latestRelease.Version} ({downloadInfo.FileSizeMegaBytes:F1} MB)?";
-            if (NitroxEnvironment.IsReleaseMode)
-            {
-                model.Description = "The will overwrite your current Nitrox installation and restart Nitrox after the update is complete.\nPlease check if this update is compatible with your current save file before continuing.";
-            }
-            else
-            {
-                model.Description = "Development build detected. Please use git pull to update your local repository.";
-            }
-            model.Description += "\n\nDo you want to continue?";
+            model.Title = $"Installer {release.Title} ({download.Size / 1024.0 / 1024.0:F0} Mo) ?";
+            model.Description = string.IsNullOrWhiteSpace(release.Notes) ? "" : $"{release.Notes.Trim()}\n\n";
+            model.Description += "Nitrox va se fermer, remplacer ses fichiers puis se relancer. Une copie de la version actuelle est gardée dans les sauvegardes, en bas de la page Updates.\n\nInstaller maintenant ?";
             model.ButtonOptions = ButtonOptions.YesNo;
         });
         if (!confirmResult)
@@ -255,19 +265,15 @@ internal partial class UpdatesViewModel(NitroxWebsiteApiService nitroxWebsiteApi
             {
                 string currentDir = NitroxUser.LauncherPath ?? AppDomain.CurrentDomain.BaseDirectory;
                 string tempDir = Path.Combine(Path.GetTempPath(), $"NitroxUpdate {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
-                string zipPath = Path.Combine(tempDir, $"Nitrox_{latestRelease.Version}.zip");
+                string zipPath = Path.Combine(tempDir, $"Nitrox_coop_{release.Commit[..Math.Min(8, release.Commit.Length)]}.zip");
                 string extractPath = Path.Combine(tempDir, "extract");
 
                 Directory.CreateDirectory(tempDir);
 
                 // Download the update
                 DownloadStatus = "Downloading...";
-                using (HttpFileService.FileDownloader? downloader = await nitroxWebsiteApi.GetLatestNitroxAsync(downloadCts.Token))
+                using (HttpFileService.FileDownloader downloader = await coopUpdateService.DownloadAsync(download, downloadCts.Token))
                 {
-                    if (downloader == null)
-                    {
-                        return;
-                    }
                     await foreach (long bytesRead in downloader.DownloadToFileInStepsAsync(zipPath))
                     {
                         if (downloader.SizeFromServer < 1)
@@ -279,16 +285,12 @@ internal partial class UpdatesViewModel(NitroxWebsiteApiService nitroxWebsiteApi
                     }
                 }
 
-                // Verify MD5 hash if provided
-                if (!string.IsNullOrEmpty(downloadInfo.Md5Hash))
+                // The hash comes from the signed manifest: this is the zip that was published
+                DownloadStatus = "Verifying download...";
+                DownloadProgress = 100;
+                if (!await CoopUpdateService.HasExpectedHashAsync(zipPath, download, downloadCts.Token))
                 {
-                    DownloadStatus = "Verifying download...";
-                    DownloadProgress = 100;
-                    string downloadedHash = await Hashing.ComputeMd5HashAsync(zipPath);
-                    if (!string.Equals(downloadedHash, downloadInfo.Md5Hash, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new Exception($"Download verification failed. Expected hash: {downloadInfo.Md5Hash}, got: {downloadedHash}");
-                    }
+                    throw new Exception("The downloaded file doesn't match the published one (SHA-256 differs)");
                 }
 
                 // Extract the update

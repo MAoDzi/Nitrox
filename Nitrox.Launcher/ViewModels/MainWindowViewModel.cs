@@ -139,6 +139,18 @@ internal partial class MainWindowViewModel : ViewModelBase, IRoutingScreen
                     LauncherNotifier.Warning("Launcher may not be connected to internet");
                 }
                 UpdateAvailableOrUnofficial = await updatesViewModel.IsNitroxUpdateAvailableAsync();
+                if (updatesViewModel.NewUpdateAvailable)
+                {
+                    // coop-build: offer the update right away rather than waiting for the updates page to be opened
+                    await Dispatcher.UIThread.InvokeAsync(async () =>
+                    {
+                        await OpenUpdatesViewAsync();
+                        if (updatesViewModel.DownloadUpdateCommand.CanExecute(null))
+                        {
+                            await updatesViewModel.DownloadUpdateCommand.ExecuteAsync(null);
+                        }
+                    });
+                }
             });
 
             _ = this.ShowAsync(launchGameViewModel).ContinueWithHandleError(ex => LauncherNotifier.Error(ex.Message));
